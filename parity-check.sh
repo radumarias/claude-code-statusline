@@ -33,12 +33,12 @@ if command -v file >/dev/null && file -b "$BIN" | grep -qi 'dynamically linked';
 fi
 
 now=$(date +%s); pass=0; fail=0
-# Default-path cases: CLAUDE_STATUSLINE_FIELDS explicitly empty so both front-ends
-# take the hardcoded path (immune to an inherited env var).
-check() { # <label> <json>
+# Diff one envelope through both front-ends with a given template. An empty
+# template forces the hardcoded path on both (immune to an inherited env var).
+_cmp() { # <label> <template> <json>
   local a b
-  a=$(printf '%s' "$2" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS= bash "$SH")
-  b=$(printf '%s' "$2" | CLAUDE_STATUSLINE_FIELDS= "$BIN")
+  a=$(printf '%s' "$3" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS="$2" bash "$SH")
+  b=$(printf '%s' "$3" | CLAUDE_STATUSLINE_FIELDS="$2" "$BIN")
   if [ "$a" = "$b" ]; then
     pass=$((pass + 1))
   else
@@ -48,20 +48,8 @@ check() { # <label> <json>
     echo "  binary: [$(printf '%s' "$b" | cat -v)]"
   fi
 }
-# Template-engine cases: same template through both front-ends.
-checkt() { # <label> <template> <json>
-  local a b
-  a=$(printf '%s' "$3" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS="$2" bash "$SH")
-  b=$(printf '%s' "$3" | CLAUDE_STATUSLINE_FIELDS="$2" "$BIN")
-  if [ "$a" = "$b" ]; then
-    pass=$((pass + 1))
-  else
-    fail=$((fail + 1))
-    echo "MISMATCH(tpl): $1"
-    echo "  script: [$(printf '%s' "$a" | cat -v)]"
-    echo "  binary: [$(printf '%s' "$b" | cat -v)]"
-  fi
-}
+check()  { _cmp "$1" "" "$2"; }      # default-path case (hardcoded both sides)
+checkt() { _cmp "$1" "$2" "$3"; }    # template-engine case
 
 check "full"        '{"model":{"display_name":"Claude Opus 4.8"},"workspace":{"current_dir":"/home/me/proj"},"context_window":{"used_percentage":42},"cost":{"total_cost_usd":11.55,"total_duration_ms":4560000},"rate_limits":{"five_hour":{"used_percentage":85,"resets_at":'"$((now+5400))"'},"seven_day":{"used_percentage":10}},"effort":{"level":"high"}}'
 check "week-reset"  '{"model":{"display_name":"Opus"},"rate_limits":{"seven_day":{"used_percentage":10,"resets_at":'"$((now+300000))"'}}}'

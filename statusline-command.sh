@@ -129,7 +129,7 @@ render_bar() {
 # The default install writes DEFAULT_TEMPLATE into the settings.json `env`
 # block; since the dispatch below short-circuits when the template equals it,
 # the engine only runs for genuinely customized templates. See docs/TEMPLATES.md.
-DEFAULT_TEMPLATE='{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:basename}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}'
+DEFAULT_TEMPLATE='{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}'
 
 # Foreground SGR code for a named/bright color (for the bg_ offset). Empty if unknown.
 _fg_code() {
@@ -172,6 +172,12 @@ _model_short() {
   [ -z "$__m" ] && __m="?"
 }
 
+# Effort level → SGR color (high/max red, medium yellow, else green).
+_effort_color() {
+  local -n __e="$1"
+  case "$2" in high|max) __e=$'\033[91m';; medium) __e=$'\033[93m';; *) __e=$'\033[92m';; esac
+}
+
 # Separator glyph for {sep[:type]} (dim-grey, except `space`).
 _sep_glyph() {
   local -n __s="$1"
@@ -187,9 +193,10 @@ _fmt_field() {
   local -n __o="$1"; local p="$2" f="$3"; local v="${_FV[$p]:-}"; __o=""
   case "$f" in
     short) _model_short __o "$v";;
-    basename) local _dd="$v"; [ -z "$_dd" ] && _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}";;
+    basename) __o="${v##*/}";;
+    folder) local _dd="$v"; [ -z "$_dd" ] && _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}";;
     effort)
-      if [ -n "$v" ]; then local _ec; case "$v" in high|max) _ec=$'\033[91m';; medium) _ec=$'\033[93m';; *) _ec=$'\033[92m';; esac; __o=" ${_ec}${v}${R}"; fi;;
+      if [ -n "$v" ]; then local _ec; _effort_color _ec "$v"; __o=" ${_ec}${v}${R}"; fi;;
     bar) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && render_bar __o "${v%.*}";;
     pct) if [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then local _pc; pct_color _pc "${v%.*}"; __o="${_pc}${v%.*}%${R}"; fi;;
     pct-plain) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && __o="${v%.*}%";;
@@ -200,13 +207,14 @@ _fmt_field() {
   esac
 }
 
-# Map a referenced dotted path to a jq extraction expression.
+# Map a referenced dotted path to a jq extraction expression (into <outvar>,
+# no subshell — matches the file's fork-free helper discipline).
 _ref_to_jq() {
-  local p="$1"
+  local -n __j="$1"; local p="$2"
   if [[ "$p" == rate_limits.__sonnet__.* ]]; then
-    printf '((.rate_limits // {}) | to_entries | map(select(.key|test("sonnet";"i"))) | (.[0].value.%s // ""))' "${p#rate_limits.__sonnet__.}"
+    printf -v __j '((.rate_limits // {}) | to_entries | map(select(.key|test("sonnet";"i"))) | (.[0].value.%s // ""))' "${p#rate_limits.__sonnet__.}"
   else
-    printf '(.%s // "")' "$p"
+    printf -v __j '(.%s // "")' "$p"
   fi
 }
 
@@ -256,14 +264,14 @@ _eng_unescape() {
 
 # Classify a {placeholder} (without braces) into an item.
 _eng_classify() {
-  local inner="$1" body path fmt out
+  local inner="$1"
   if [ "$inner" = "^" ]; then _eng_push "" B; return; fi
   if [ "$inner" = "sep" ] || [[ "$inner" == sep:* ]]; then
     local kind="bullet"; [[ "$inner" == sep:* ]] && kind="${inner#sep:}"
     local g; _sep_glyph g "$kind"; _eng_push "$g" S; return
   fi
   if [[ "$inner" == json.* ]]; then
-    body="${inner#json.}"
+    local body="${inner#json.}" path fmt out
     if [[ "$body" == *:* ]]; then path="${body%%:*}"; fmt="${body#*:}"; else path="$body"; fmt="text"; fi
     _fmt_field out "$path" "$fmt"
     [ -n "$out" ] && _eng_push "$out" V || _eng_push "" E
@@ -310,8 +318,8 @@ _render_template() {
     _I=$((_I+1))
   done
   # One jq fork extracts every referenced path (0x1f-joined, slots preserved).
-  local prog="[" first=1 p
-  for p in "${REFS[@]}"; do [ "$first" = 1 ] || prog+=","; prog+="$(_ref_to_jq "$p")"; first=0; done
+  local prog="[" first=1 p _je
+  for p in "${REFS[@]}"; do [ "$first" = 1 ] || prog+=","; _ref_to_jq _je "$p"; prog+="$_je"; first=0; done
   prog+='] | map(tostring) | join("\u001f")'
   local -a _VALS=(); IFS=$'\x1f\n' read -r -a _VALS <<<"$(jq -r "$prog" <<<"$input" 2>/dev/null)"
   declare -A _FV=(); local k=0
@@ -418,13 +426,7 @@ IFS=$'\x1f\n' read -r \
   ] | map(tostring) | join("\u001f")' <<<"$input" 2>/dev/null)"
 
 # ── Model short name ─────────────────────────────────────────────────
-case "$model_full" in
-  *Opus*)   model_short="Opus" ;;
-  *Sonnet*) model_short="Sonnet" ;;
-  *Haiku*)  model_short="Haiku" ;;
-  *)        model_short="${model_full%% *}" ;;
-esac
-[ -z "$model_short" ] && model_short="?"
+_model_short model_short "$model_full"
 
 # effort_level is already parsed above (effort.level: low / medium / high).
 
@@ -493,11 +495,7 @@ week_reset_in=""
 # Effort sits right next to the model name; its color encodes the level.
 effort_str=""
 if [ -n "$effort_level" ]; then
-  case "$effort_level" in
-    high|max) effort_color=$'\033[91m' ;;   # red — most reasoning
-    medium)   effort_color=$'\033[93m' ;;   # yellow
-    *)        effort_color=$'\033[92m' ;;   # green — low/other
-  esac
+  _effort_color effort_color "$effort_level"
   effort_str=" ${effort_color}${effort_level}${R}"
 fi
 declare -a parts=()

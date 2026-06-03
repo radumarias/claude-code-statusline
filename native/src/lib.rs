@@ -27,7 +27,7 @@ const BAR_W: i64 = 5;
 /// `env` block so the layout is visible and user-editable; when the env var is
 /// unset/empty OR equals this constant, the fast hardcoded path runs instead.
 /// MUST stay byte-identical to `DEFAULT_TEMPLATE` in statusline-command.sh.
-pub const DEFAULT_TEMPLATE: &str = "{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:basename}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}";
+pub const DEFAULT_TEMPLATE: &str = "{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}";
 
 // ── Minimal JSON value + recursive-descent parser ──────────────────────────
 // Some payloads (Null/Bool/Arr) are parsed only to advance correctly and are
@@ -464,11 +464,8 @@ fn tpl_resolve<'a>(root: &'a J, path: &[String]) -> Option<&'a J> {
         if let Some(J::Obj(m)) = root.get("rate_limits") {
             for (k, v) in m {
                 if k.to_ascii_lowercase().contains("sonnet") {
-                    let mut cur = v;
-                    for seg in &path[2..] {
-                        cur = cur.get(seg)?;
-                    }
-                    return Some(cur);
+                    let segs: Vec<&str> = path[2..].iter().map(String::as_str).collect();
+                    return v.path(&segs);
                 }
             }
         }
@@ -500,8 +497,14 @@ fn fmt_value(root: &J, path: &[String], fmt: Option<&str>, now: i64) -> String {
     let num = node.and_then(|n| n.as_f64()).map(|f| f as i64);
     match fmt.unwrap_or("text") {
         "short" => model_short(node.and_then(|n| n.as_str()).unwrap_or("")).to_string(),
-        "basename" => {
-            // value → cwd → $PWD, then basename (matches the hardcoded folder).
+        // Pure last-path-component; empty value → empty (no workspace fallback).
+        "basename" => node
+            .and_then(|n| n.as_str())
+            .map(|s| s.rsplit('/').next().unwrap_or("").to_string())
+            .unwrap_or_default(),
+        // The current folder: value → cwd → $PWD, then basename (matches the
+        // hardcoded folder segment, including its fallback chain).
+        "folder" => {
             let v = node
                 .and_then(|n| n.as_str())
                 .filter(|s| !s.is_empty())

@@ -292,6 +292,10 @@ assert_eq "tpl group hidden" "x y" "$(render_tpl_plain 'x{?json.no.field} z{/} y
 assert_eq "tpl group shown" "x z y" "$(render_tpl_plain 'x{?json.context_window.used_percentage} z{/} y' "$tpl_env")"
 # Arbitrary path access to a non-default field.
 assert_eq "tpl raw field access" "+156/-23" "$(render_tpl_plain '+{json.cost.total_lines_added}/-{json.cost.total_lines_removed}' '{"cost":{"total_lines_added":156,"total_lines_removed":23}}')"
+# :basename is pure (no workspace fallback); :folder carries value→cwd→$PWD.
+assert_eq "tpl basename pure (empty in)" "" "$(render_tpl_plain '{json.no.path:basename}' '{}')"
+assert_eq "tpl basename last component" "proj" "$(render_tpl_plain '{json.workspace.current_dir:basename}' '{"workspace":{"current_dir":"/a/b/proj"}}')"
+assert_eq "tpl folder falls back to cwd" "zed" "$(render_tpl_plain '{json.workspace.current_dir:folder}' '{"cwd":"/x/y/zed"}')"
 # Multi-line: literal \n becomes a second row.
 assert_eq "tpl multi-line" $'Opus\nhigh' "$(render_tpl_plain '{json.model.display_name:short}\n{json.effort.level}' "$tpl_env")"
 # Escapes: \e and \033 both yield ESC.

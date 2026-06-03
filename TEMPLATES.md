@@ -71,7 +71,8 @@ green/yellow/red threshold).
 | `countdown` | a unix timestamp | ` ↻4d3h` until that time, or empty if past |
 | `usd` | a number | `$N.NN`, yellow |
 | `short` | `model.display_name` | `Opus`/`Sonnet`/`Haiku`/first word/`?` |
-| `basename` | a path | last path component (falls back to `cwd`→`$PWD`) |
+| `basename` | a path | last path component (empty in → empty out) |
+| `folder` | `workspace.current_dir` | the current folder: value→`cwd`→`$PWD`, then basename |
 | `effort` | `effort.level` | ` level` colored by level (leading space included) |
 | `text` *(default)* | anything | the raw value |
 
@@ -114,7 +115,7 @@ The default layout reads these (all from the
 
 - `model.display_name` — model name (`:short` → Opus/Sonnet/Haiku)
 - `effort.level` — reasoning effort (`:effort`)
-- `workspace.current_dir` — current folder (`:basename`)
+- `workspace.current_dir` — current folder (`:folder`)
 - `context_window.used_percentage` — context bar (`:bar`)
 - `rate_limits.five_hour.used_percentage` / `.resets_at` — 5h bar + countdown
 - `rate_limits.seven_day.used_percentage` / `.resets_at` — weekly (all-models) + countdown

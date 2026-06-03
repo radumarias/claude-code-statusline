@@ -107,6 +107,13 @@ fn custom_templates() {
     let lines = r#"{"cost":{"total_lines_added":156,"total_lines_removed":23}}"#;
     assert_eq!(eng(lines, "+{json.cost.total_lines_added}/-{json.cost.total_lines_removed}"), "+156/-23");
 
+    // :basename is a pure last-component (empty in → empty, no workspace leak);
+    // :folder carries the value→cwd→$PWD fallback (pinned PWD = /work/myproj).
+    assert_eq!(eng(r#"{"workspace":{"current_dir":"/a/b/proj"}}"#, "{json.workspace.current_dir:basename}"), "proj");
+    assert_eq!(eng("{}", "{json.nope.path:basename}"), "");
+    assert_eq!(eng("{}", "{json.nope.path:folder}"), "myproj");
+    assert_eq!(eng(r#"{"cwd":"/x/y/zed"}"#, "{json.workspace.current_dir:folder}"), "zed");
+
     // Escapes: \e and \033 both yield ESC; \t and \uXXXX interpreted.
     assert_eq!(eng(opus, "\\e[1mX\\e[0m"), "\x1b[1mX\x1b[0m");
     assert_eq!(eng(opus, "\\033[1mX\\033[0m"), "\x1b[1mX\x1b[0m");
