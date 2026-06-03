@@ -152,12 +152,22 @@ it keeps the elapsed-time and reset countdown current. Tune it:
 
 ## Customize
 
-A few knobs without touching logic:
+**The layout is a template string** — set `CLAUDE_STATUSLINE_FIELDS` in your
+`settings.json` `env` block to choose which fields show, in what order, with what
+format, colors, separators, and even multiple rows. `install.sh` writes the
+default there for you to edit. Full guide: **[`TEMPLATES.md`](TEMPLATES.md)**.
+
+```jsonc
+// hide cost, move ctx last, color the model magenta:
+"env": { "CLAUDE_STATUSLINE_FIELDS": "{magenta}[{json.model.display_name:short}]{reset} {json.rate_limits.five_hour.used_percentage:bar} {json.context_window.used_percentage:bar}" }
+```
+
+Or just open the repo in Claude Code and ask it to change your status line.
+
+A few lower-level knobs (only relevant when editing the script's hardcoded path):
 
 - **Bar width** — change `_BARW=5` near the top (the precomputed `█`/`░` runs follow it),
   or pass a width as `render_bar`'s 3rd arg: `render_bar _ctxbar "$ctx_pct" 8`.
-- **Separator** — fields are joined with a single space in the final loop
-  (`line+=" "`). Swap for `"${SEP}"` (a dim `·`) or `"  "` (two spaces).
 - **Context window size fallback** — if your Claude Code is old enough that it doesn't
   send `context_window.used_percentage`, the script estimates from the transcript using
   a 1M default; override with `CLAUDE_STATUSLINE_CTX_MAX=200000`.
@@ -395,7 +405,7 @@ Steps 3–4 are skipped (not failed) when `cargo` is absent, so the bash tests s
 ## Field reference
 
 All fields come from the [status line JSON input](https://code.claude.com/docs/en/statusline#available-data).
-The script reads:
+The **default layout** reads:
 
 - `model.display_name` — model name (shortened to Opus/Sonnet/Haiku)
 - `effort.level` — reasoning effort, color-coded
@@ -406,7 +416,13 @@ The script reads:
 - `rate_limits.five_hour.used_percentage` — 5h usage bar
 - `rate_limits.five_hour.resets_at` — 5h reset countdown
 - `rate_limits.seven_day.used_percentage` — weekly (all-models) usage
+- `rate_limits.seven_day.resets_at` — weekly reset countdown
 - Sonnet-only weekly bucket — shown if/when a future Claude Code version exposes it
+
+With a custom template (**[`TEMPLATES.md`](TEMPLATES.md)**) you can show **any**
+documented field via `{json.<path>}` — e.g. `cost.total_lines_added`,
+`workspace.repo.name`, `pr.number`, `session_name`, `version`. See the full list
+in the [Claude Code docs](https://code.claude.com/docs/en/statusline#available-data).
 
 ## License
 

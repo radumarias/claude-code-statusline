@@ -33,15 +33,31 @@ if command -v file >/dev/null && file -b "$BIN" | grep -qi 'dynamically linked';
 fi
 
 now=$(date +%s); pass=0; fail=0
+# Default-path cases: CLAUDE_STATUSLINE_FIELDS explicitly empty so both front-ends
+# take the hardcoded path (immune to an inherited env var).
 check() { # <label> <json>
   local a b
-  a=$(printf '%s' "$2" | CLAUDE_STATUSLINE_THROTTLE=0 bash "$SH")
-  b=$(printf '%s' "$2" | "$BIN")
+  a=$(printf '%s' "$2" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS= bash "$SH")
+  b=$(printf '%s' "$2" | CLAUDE_STATUSLINE_FIELDS= "$BIN")
   if [ "$a" = "$b" ]; then
     pass=$((pass + 1))
   else
     fail=$((fail + 1))
     echo "MISMATCH: $1"
+    echo "  script: [$(printf '%s' "$a" | cat -v)]"
+    echo "  binary: [$(printf '%s' "$b" | cat -v)]"
+  fi
+}
+# Template-engine cases: same template through both front-ends.
+checkt() { # <label> <template> <json>
+  local a b
+  a=$(printf '%s' "$3" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS="$2" bash "$SH")
+  b=$(printf '%s' "$3" | CLAUDE_STATUSLINE_FIELDS="$2" "$BIN")
+  if [ "$a" = "$b" ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    echo "MISMATCH(tpl): $1"
     echo "  script: [$(printf '%s' "$a" | cat -v)]"
     echo "  binary: [$(printf '%s' "$b" | cat -v)]"
   fi
@@ -62,6 +78,24 @@ check "dur-hr"      '{"model":{"display_name":"Opus"},"cost":{"total_duration_ms
 check "unknown-mdl" '{"model":{"display_name":"GPT-Foo Bar"},"context_window":{"used_percentage":12}}'
 check "nested-cw"   '{"model":{"display_name":"Opus"},"context_window":{"current_usage":{"input_tokens":5},"used_percentage":63},"rate_limits":{"five_hour":{"used_percentage":77,"resets_at":'"$((now+3700))"'}}}'
 check "no-model"    '{"context_window":{"used_percentage":5}}'
+
+# ── Template engine: the same custom templates must render identically ──
+_full='{"model":{"display_name":"Claude Opus 4.8"},"workspace":{"current_dir":"/home/me/proj"},"context_window":{"used_percentage":42},"cost":{"total_cost_usd":11.55,"total_duration_ms":4560000},"rate_limits":{"five_hour":{"used_percentage":85,"resets_at":'"$((now+5400))"'},"seven_day":{"used_percentage":10,"resets_at":'"$((now+300000))"'}},"effort":{"level":"high"}}'
+checkt "tpl-min"      '{json.model.display_name:short} {json.cost.total_cost_usd:usd}' "$_full"
+checkt "tpl-colors"   '{red}{json.effort.level}{reset} {fg256:208}x{reset} {rgb:1,2,3}y{reset} {#abcdef}z{reset} {bg_blue}b{reset} {bold}o{reset}' "$_full"
+checkt "tpl-bars"     '{json.context_window.used_percentage:bar} {json.rate_limits.five_hour.used_percentage:bar} {json.rate_limits.seven_day.used_percentage:pct}' "$_full"
+checkt "tpl-sep-on"   'a {sep} b' '{}'
+checkt "tpl-sep-off"  '{json.nope.field} {sep} b' '{}'
+checkt "tpl-collapse" 'a {json.nope.field} b' '{}'
+checkt "tpl-group"    'x{?json.context_window.used_percentage} ctx {json.context_window.used_percentage:bar}{/}{?json.nope.x} hidden{/} y' "$_full"
+checkt "tpl-rawfield" '+{json.cost.total_lines_added}/-{json.cost.total_lines_removed}' '{"cost":{"total_lines_added":156,"total_lines_removed":23}}'
+checkt "tpl-multiline" '{json.model.display_name:short}\n{json.effort.level}' "$_full"
+checkt "tpl-escapes"  '\e[1mA\e[0m \033[2mB\033[0m \x1b[3mC\x1b[0m ❤' '{}'
+checkt "tpl-countdown" '{json.rate_limits.five_hour.resets_at:countdown}{json.rate_limits.seven_day.resets_at:countdown}' "$_full"
+# The default template, forced through the engine (trailing space dodges the
+# exact-match short-circuit), must still match between front-ends.
+_dt=$(sed -n "s/^DEFAULT_TEMPLATE='\(.*\)'\$/\1/p" "$SH")
+checkt "tpl-default"  "$_dt " "$_full"
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]
