@@ -80,10 +80,45 @@ checkt "tpl-rawfield" '+{json.cost.total_lines_added}/-{json.cost.total_lines_re
 checkt "tpl-multiline" '{json.model.display_name:short}\n{json.effort.level}' "$_full"
 checkt "tpl-escapes"  '\e[1mA\e[0m \033[2mB\033[0m \x1b[3mC\x1b[0m ❤' '{}'
 checkt "tpl-countdown" '{json.rate_limits.five_hour.resets_at:countdown}{json.rate_limits.seven_day.resets_at:countdown}' "$_full"
+checkt "tpl-pct-plain" '{json.context_window.used_percentage:pct-plain}' "$_full"
+checkt "tpl-bgcolors"  '{bg256:200}o{reset} {bgrgb:10,20,30}p{reset} {bg#ff0080}q{reset}' '{}'
+checkt "tpl-sep-dot"   'a {sep:dot} b' '{}'
+checkt "tpl-sep-slash" 'a {sep:slash} b' '{}'
+checkt "tpl-sep-space" 'a{sep:space}b' '{}'
+checkt "tpl-esc-tab"   'x\ty' '{}'
+checkt "tpl-esc-uni"   '♥' '{}'
+checkt "tpl-esc-hibyte" '[\xC3][\303][\x80][\200]' '{}'
+checkt "tpl-esc-surr"  '[\uD83D]' '{}'
+checkt "tpl-bool"      'A{?json.x.y}B{json.x.y}C{/}D' '{"x":{"y":false}}'
+checkt "tpl-bare-cond" '{?foo}FOUND{/}' '{"foo":"bar"}'
+checkt "tpl-nl-value"  'A={json.a} B={json.b}' '{"a":"foo\nbar","b":"X"}'
+checkt "tpl-cd-now"    '[{json.r.resets_at:countdown}]' '{"r":{"resets_at":'"$now"'}}'
+checkt "tpl-inject"    'LEAK={json.nonexist // $ENV.HOME) | (.}' '{}'
+# Containers (array/object) are empty in BOTH engines: {?path} false, text empty.
+checkt "tpl-arr-text"  '[{json.x}]' '{"x":[1,2]}'
+checkt "tpl-obj-cond"  '{?json.x}YES{/}NO' '{"x":{}}'
+checkt "tpl-sec-cond"  '{?json.rate_limits}HAS{/}' '{"rate_limits":{"five_hour":{"used_percentage":20}}}'
+# Whole-valued / exponent numbers normalize to integer form (matches node_text).
+checkt "tpl-num-dot0"  '[{json.x}]' '{"x":42.0}'
+checkt "tpl-num-exp"   '{json.x:pct-plain} [{json.x}]' '{"x":5e1}'
+# Negative numerics render in both (Rust as_f64 + relaxed bash regex).
+checkt "tpl-num-neg"   '{json.x:pct} {json.x:bar}' '{"x":-5}'
+checkt "tpl-usd-neg"   '{json.c.total_cost_usd:usd}' '{"c":{"total_cost_usd":-3.5}}'
+# Empty path / bare cond: no error, empty value / group absent (matches Rust).
+checkt "tpl-empty-path" 'A{json.}B' '{}'
+checkt "tpl-empty-cond" 'A{?}B{/}C' '{}'
 # The default template, forced through the engine (trailing space dodges the
 # exact-match short-circuit), must still match between front-ends.
 _dt=$(sed -n "s/^DEFAULT_TEMPLATE='\(.*\)'\$/\1/p" "$SH")
 checkt "tpl-default"  "$_dt " "$_full"
+# Regression cases for the /code-review correctness fixes (must render identically):
+checkt "tpl-scalar-index" 'A[{json.model.display_name.x}]B [{json.workspace.current_dir:basename}]' '{"model":{"display_name":"Sonnet"},"workspace":{"current_dir":"/t/proj"}}'  # F1: a path through a scalar must not blank the whole line
+checkt "tpl-huge-num"     '{json.x:bar}|{json.x:pct}|{json.x:dur}' '{"x":9500000000000000000}'   # F2: out-of-range numeric → empty, no error
+checkt "tpl-imax-num"     '{json.x:bar}' '{"x":9223372036854775807}'
+checkt "tpl-usd-half1"    'C={json.cost.total_cost_usd:usd}' '{"cost":{"total_cost_usd":11.555}}'  # F4: half-cent rounding parity
+checkt "tpl-usd-half2"    'C={json.cost.total_cost_usd:usd}' '{"cost":{"total_cost_usd":0.005}}'
+checkt "tpl-usd-carry"    'C={json.cost.total_cost_usd:usd}' '{"cost":{"total_cost_usd":9.995}}'
+checkt "tpl-usd-neg"      'C={json.cost.total_cost_usd:usd}' '{"cost":{"total_cost_usd":-3.567}}'
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]

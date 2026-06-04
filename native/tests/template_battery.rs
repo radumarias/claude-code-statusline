@@ -83,14 +83,28 @@ fn custom_templates() {
     assert_eq!(eng(opus, "{bg_blue}o{reset}"), "\x1b[44mo\x1b[0m");
     assert_eq!(eng(opus, "{bold}o{reset}"), "\x1b[1mo\x1b[0m");
 
+    // Background variants: bg256, bgrgb, bg#hex.
+    assert_eq!(eng(opus, "{bg256:200}o{reset}"), "\x1b[48;5;200mo\x1b[0m");
+    assert_eq!(eng(opus, "{bgrgb:10,20,30}o{reset}"), "\x1b[48;2;10;20;30mo\x1b[0m");
+    assert_eq!(eng(opus, "{bg#ff0080}o{reset}"), "\x1b[48;2;255;0;128mo\x1b[0m");
+
     // Duration uses the minutes-alone bucket (65000ms -> 1m), cyan-wrapped.
     assert_eq!(eng(opus, "{json.cost.total_duration_ms:dur}"), "\x1b[96m1m\x1b[0m");
+
+    // pct (colored) vs pct-plain (no color); 42% with green severity.
+    assert_eq!(eng(opus, "{json.context_window.used_percentage:pct}"), "\x1b[92m42%\x1b[0m");
+    assert_eq!(eng(opus, "{json.context_window.used_percentage:pct-plain}"), "42%");
 
     // Smart separator shows only when flanked by content on BOTH sides.
     assert_eq!(eng(opus, "a {sep} b"), "a \x1b[90m·\x1b[0m b");
     assert_eq!(eng(opus, "a {sep} {json.nope.field}"), "a"); // right side empty -> sep + trailing space dropped
     assert_eq!(eng(opus, "{json.nope.field} {sep} b"), "b"); // left side empty -> sep dropped
     assert_eq!(eng(opus, "a {sep:pipe} b"), "a \x1b[90m|\x1b[0m b");
+    // The remaining sep glyph variants: dot (•), slash (/), space (plain).
+    assert_eq!(eng(opus, "a {sep:dot} b"), "a \x1b[90m\u{2022}\x1b[0m b");
+    assert_eq!(eng(opus, "a {sep:slash} b"), "a \x1b[90m/\x1b[0m b");
+    assert_eq!(eng(opus, "a{sep:space}b"), "a b");
+    assert_eq!(eng(opus, "{json.nope.field}{sep:space}b"), "b"); // empty side suppresses
 
     // Auto-collapse: an empty field between spaces does not leave a double space.
     assert_eq!(eng(opus, "a {json.nope.field} b"), "a b");
@@ -117,6 +131,68 @@ fn custom_templates() {
     // Escapes: \e and \033 both yield ESC; \t and \uXXXX interpreted.
     assert_eq!(eng(opus, "\\e[1mX\\e[0m"), "\x1b[1mX\x1b[0m");
     assert_eq!(eng(opus, "\\033[1mX\\033[0m"), "\x1b[1mX\x1b[0m");
+    // \t is interpreted, but a tab is whitespace so flush_lit collapses it to a
+    // single inter-word gap (same as a space) — matching the bash engine.
+    assert_eq!(eng(opus, "x\\ty"), "x y");
+    assert_eq!(eng(opus, "\\u2665"), "\u{2665}"); // ♥
+    // \xHH and \NNN name a Unicode codepoint emitted as UTF-8 (matches bash);
+    // a lone surrogate from \uXXXX is dropped (char::from_u32 -> None).
+    assert_eq!(eng(opus, "\\xC3"), "\u{00C3}");
+    assert_eq!(eng(opus, "\\303"), "\u{00C3}");
+    assert_eq!(eng(opus, "[\\uD83D]"), "[]");
+
+    // Boolean false renders as "false" (jq `//` would drop it; we use a
+    // null-only fallback) and makes a {?path} group present.
+    let bools = r#"{"x":{"y":false}}"#;
+    assert_eq!(eng(bools, "A{?json.x.y}B{json.x.y}C{/}D"), "ABfalseCD");
+
+    // {?path} resolves with the `json.` prefix optional, against the root.
+    assert_eq!(eng(r#"{"foo":"bar"}"#, "{?foo}FOUND{/}"), "FOUND");
+
+    // A field value containing a newline is preserved intact (no column shift).
+    assert_eq!(eng(r#"{"a":"foo\nbar","b":"X"}"#, "A={json.a} B={json.b}"), "A=foo\nbar B=X");
+
+    // :countdown standalone — NOW+5400 (1h30m) renders, NOW (==now) suppresses.
+    let cd_env = format!(r#"{{"r":{{"resets_at":{}}}}}"#, NOW + 5400);
+    assert_eq!(eng(&cd_env, "{json.r.resets_at:countdown}"), " \x1b[90m\u{21bb}\x1b[0m\x1b[97m1h30m\x1b[0m");
+    let cd_now = format!(r#"{{"r":{{"resets_at":{NOW}}}}}"#);
+    assert_eq!(eng(&cd_now, "[{json.r.resets_at:countdown}]"), "[]");
+
+    // Containers (array/object) are empty: {json.path} text is "" and {?path} is
+    // absent — byte-identical to the bash engine (jq filter emits "" for them).
+    assert_eq!(eng(r#"{"x":[1,2]}"#, "[{json.x}]"), "[]");
+    assert_eq!(eng(r#"{"x":{}}"#, "{?json.x}YES{/}NO"), "NO");
+    // A section path is an object → treated as absent in BOTH engines (not "HAS").
+    assert_eq!(eng(r#"{"rate_limits":{"five_hour":{"used_percentage":20}}}"#, "{?json.rate_limits}HAS{/}NO"), "NO");
+
+    // Whole-valued / exponent numbers normalize to integer form (node_text), so
+    // `42.0`→`42`, `5e1`→`50`; bash's jq canonicalizer matches.
+    assert_eq!(eng(r#"{"x":42.0}"#, "[{json.x}]"), "[42]");
+    assert_eq!(eng(r#"{"x":5e1}"#, "{json.x:pct-plain} [{json.x}]"), "50% [50]");
+
+    // Negative numerics render in both engines (as_f64 + relaxed bash regex).
+    assert_eq!(eng(r#"{"x":-5}"#, "{json.x:pct-plain}"), "-5%");
+    assert_eq!(eng(r#"{"c":{"total_cost_usd":-3.5}}"#, "{json.c.total_cost_usd:usd}"), "\x1b[93m$-3.50\x1b[0m");
+
+    // Empty path / bare cond: empty value / absent group (no panic; matches bash).
+    assert_eq!(eng("{}", "A{json.}B"), "AB");
+    assert_eq!(eng("{}", "A{?}B{/}C"), "AC");
+
+    // /code-review regression fixes:
+    // F1 — a path indexing THROUGH a scalar yields "" for just that field (not a
+    // whole-line blank), so the folder still renders.
+    assert_eq!(
+        eng(r#"{"model":{"display_name":"Sonnet"},"workspace":{"current_dir":"/t/proj"}}"#, "[{json.model.display_name.x}] [{json.workspace.current_dir:basename}]"),
+        "[] [proj]"
+    );
+    // F2 — an out-of-i64-range numeric (>15 integer digits) → empty, no overflow.
+    assert_eq!(eng(r#"{"x":9500000000000000000}"#, "{json.x:bar}"), "");
+    assert_eq!(eng(r#"{"x":1234567890123}"#, "{json.x:pct-plain}"), "1234567890123%");
+    // F4 — cost is integer-cents round-HALF-UP (deterministic, locale-free), incl. carry.
+    assert_eq!(eng(r#"{"c":{"total_cost_usd":11.555}}"#, "{json.c.total_cost_usd:usd}"), "\x1b[93m$11.56\x1b[0m");
+    assert_eq!(eng(r#"{"c":{"total_cost_usd":0.005}}"#, "{json.c.total_cost_usd:usd}"), "\x1b[93m$0.01\x1b[0m");
+    assert_eq!(eng(r#"{"c":{"total_cost_usd":9.995}}"#, "{json.c.total_cost_usd:usd}"), "\x1b[93m$10.00\x1b[0m");
+    assert_eq!(eng(r#"{"c":{"total_cost_usd":2.675}}"#, "{json.c.total_cost_usd:usd}"), "\x1b[93m$2.68\x1b[0m");
 }
 
 #[test]

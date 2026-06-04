@@ -15,13 +15,22 @@
 # The layout is configurable: set the CLAUDE_STATUSLINE_FIELDS env var (via the
 # settings.json `env` block) to a template string and this script renders that
 # instead. When it is unset/empty OR equals DEFAULT_TEMPLATE, the fast hardcoded
-# path below runs. See docs/TEMPLATES.md for the template syntax.
+# path below runs. See TEMPLATES.md for the template syntax.
 #
 # Right-alignment was attempted via leading whitespace, the CHA cursor
 # escape, and a ZWSP+spaces hack; Claude Code's TUI strips/miscounts
 # all three. Reinstate once Claude Code adds an alignment hint.
 
 set -u
+
+# Pin the numeric locale for locale-INDEPENDENT numeric formatting, matching the
+# native binary. Cost rounding goes through the integer-cents `_round2` (no
+# `printf %f`), so this is now defense-in-depth — it guards any future
+# locale-sensitive numeric format from drifting from the binary (a non-C locale
+# would otherwise round differently or use a ',' decimal separator). Scoped to
+# LC_NUMERIC (NOT LC_ALL) so LC_CTYPE stays the user's UTF-8 locale and
+# `${var:i:1}` keeps walking by character (multibyte-safe) — the tokenizer needs it.
+export LC_NUMERIC=C
 
 # Read the whole JSON envelope from stdin with the `read` builtin (no
 # fork). `-d ''` reads until NUL — i.e. the entire stdin — and returns
@@ -107,6 +116,22 @@ pct_color() {
   else                       _o=$'\033[92m'; fi    # green
 }
 
+# Format numeric text as dollars.cents, rounding half-up on the DECIMAL TEXT via
+# integer math (no `printf %f`), so cost is byte-identical to the native binary's
+# round2 regardless of locale or float-formatter quirks (bash `printf %.2f` and
+# Rust `{:.2}` disagree on half-cent values; this does not).
+# Usage: _round2 <outvar> <numeric-text>
+_round2() {
+  local -n _o2="$1"; local s="$2" sign="" int frac d2 cents
+  [[ "$s" == -* ]] && { sign="-"; s="${s#-}"; }
+  int="${s%%.*}"; frac=""; [[ "$s" == *.* ]] && frac="${s#*.}"
+  frac="${frac}000"                       # ≥3 fractional digits for the round digit
+  d2="${frac:0:2}"
+  cents=$(( 10#$int * 100 + 10#$d2 ))
+  [ "${frac:2:1}" -ge 5 ] && cents=$(( cents + 1 ))
+  printf -v _o2 '%s%d.%02d' "$sign" "$((cents/100))" "$((cents%100))"
+}
+
 # Render a progress bar: a solid filled portion (█) + a dotted empty
 # portion (░), then the percentage. The fill color is a smooth gradient
 # keyed to the value — green when low, easing through yellow/orange to
@@ -128,7 +153,7 @@ render_bar() {
 # Mirror of native/src/lib.rs's engine — MUST produce byte-identical output.
 # The default install writes DEFAULT_TEMPLATE into the settings.json `env`
 # block; since the dispatch below short-circuits when the template equals it,
-# the engine only runs for genuinely customized templates. See docs/TEMPLATES.md.
+# the engine only runs for genuinely customized templates. See TEMPLATES.md.
 DEFAULT_TEMPLATE='{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}'
 
 # Foreground SGR code for a named/bright color (for the bg_ offset). Empty if unknown.
@@ -190,32 +215,44 @@ _sep_glyph() {
 # Render one {json.path:fmt} value. _FV (assoc) holds raw extracted values.
 # Usage: _fmt_field <outvar> <path> <fmt>
 _fmt_field() {
-  local -n __o="$1"; local p="$2" f="$3"; local v="${_FV[$p]:-}"; __o=""
+  local -n __o="$1"; local p="$2" f="$3"; __o=""
+  # An empty path (e.g. `{json.}`) is not a valid assoc-array subscript under
+  # set -u; treat it as absent (empty), matching Rust's empty resolve.
+  if [ -z "$p" ]; then
+    if [ "$f" = folder ]; then local _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}"; fi
+    return
+  fi
+  local v="${_FV[$p]:-}"
   case "$f" in
     short) _model_short __o "$v";;
     basename) __o="${v##*/}";;
     folder) local _dd="$v"; [ -z "$_dd" ] && _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}";;
     effort)
       if [ -n "$v" ]; then local _ec; _effort_color _ec "$v"; __o=" ${_ec}${v}${R}"; fi;;
-    bar) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && render_bar __o "${v%.*}";;
-    pct) if [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then local _pc; pct_color _pc "${v%.*}"; __o="${_pc}${v%.*}%${R}"; fi;;
-    pct-plain) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && __o="${v%.*}%";;
-    dur) if [[ "$v" =~ ^[0-9]+$ ]]; then local _du; fmt_dur _du "$((v/1000))"; [ -n "$_du" ] && __o="${C}${_du}${R}"; fi;;
-    usd) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && printf -v __o "${Y}\$%.2f${R}" "$v";;
-    countdown) if [[ "$v" =~ ^[0-9]+$ ]]; then local _cd; fmt_dur _cd "$((v-now))"; [ -n "$_cd" ] && __o=" ${D}↻${R}${W}${_cd}${R}"; fi;;
+    bar) [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && render_bar __o "${v%.*}";;
+    pct) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _pc; pct_color _pc "${v%.*}"; __o="${_pc}${v%.*}%${R}"; fi;;
+    pct-plain) [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && __o="${v%.*}%";;
+    dur) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _du; fmt_dur _du "$((${v%.*}/1000))"; [ -n "$_du" ] && __o="${C}${_du}${R}"; fi;;
+    usd) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _rc; _round2 _rc "$v"; __o="${Y}\$${_rc}${R}"; fi;;
+    countdown) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && [ "$((${v%.*}-now))" -gt 0 ]; then local _cd; fmt_dur _cd "$((${v%.*}-now))"; [ -n "$_cd" ] && __o=" ${D}↻${R}${W}${_cd}${R}"; fi;;
     *) __o="$v";;
   esac
 }
 
-# Map a referenced dotted path to a jq extraction expression (into <outvar>,
-# no subshell — matches the file's fork-free helper discipline).
+# Map a referenced dotted path (the Nth positional arg) to a jq extraction
+# expression (into <outvar>, no subshell — matches the file's fork-free helper
+# discipline). The path text is passed to jq as DATA ($ARGS.positional[N]),
+# never interpolated into the program, so a {json.PATH} token can't inject jq.
+# Resolution mirrors Rust: literal dotted-segment lookup via getpath, with the
+# synthetic `rate_limits.__sonnet__` segment selecting any sonnet-ish bucket.
+# null → "" (only null collapses, so a boolean `false` survives as "false").
 _ref_to_jq() {
-  local -n __j="$1"; local p="$2"
-  if [[ "$p" == rate_limits.__sonnet__.* ]]; then
-    printf -v __j '((.rate_limits // {}) | to_entries | map(select(.key|test("sonnet";"i"))) | (.[0].value.%s // ""))' "${p#rate_limits.__sonnet__.}"
-  else
-    printf -v __j '(.%s // "")' "$p"
-  fi
+  local -n __j="$1"; local n="$2"
+  # `try … catch null`: a path that indexes THROUGH a scalar (e.g.
+  # {json.model.display_name.x}) makes getpath throw; without the catch, jq would
+  # abort the whole program and every field would come back empty. Catching to
+  # null → "" for just that field mirrors Rust's J::path returning None.
+  printf -v __j '(($ARGS.positional[%d] | split(".")) as $pp | (try (if ($pp[0]=="rate_limits" and $pp[1]=="__sonnet__") then ((.rate_limits // {}) | to_entries | map(select(.key|test("sonnet";"i"))) | (.[0].value // null) | getpath($pp[2:])) else getpath($pp) end) catch null) | if . == null then "" else . end)' "$n"
 }
 
 # Engine item arrays (parallel): _ITX text, _ICL class char.
@@ -252,12 +289,15 @@ _eng_unescape() {
     '\') _LIT+='\'; _I=$((_I+2));;
     '{') _LIT+='{'; _I=$((_I+2));;
     '}') _LIT+='}'; _I=$((_I+2));;
-    x) h="${_T:_I+2:2}"; if [[ "$h" =~ ^[0-9A-Fa-f]{2}$ ]]; then printf -v c '\x'"$h"; _LIT+="$c"; _I=$((_I+4)); else _LIT+='\'; _I=$((_I+1)); fi;;
-    u) h="${_T:_I+2:4}"; if [[ "$h" =~ ^[0-9A-Fa-f]{4}$ ]]; then printf -v c '\u'"$h"; _LIT+="$c"; _I=$((_I+6)); else _LIT+='\'; _I=$((_I+1)); fi;;
+    # \xHH and \uHHHH name a Unicode CODEPOINT (not a raw byte), emitted as
+    # UTF-8 — matching Rust's char::from_u32(..).push (lib.rs unescape_into).
+    # A lone surrogate (U+D800..U+DFFF) is dropped in both engines.
+    x) h="${_T:_I+2:2}"; if [[ "$h" =~ ^[0-9A-Fa-f]{2}$ ]]; then printf -v c '\u00'"$h"; _LIT+="$c"; _I=$((_I+4)); else _LIT+='\'; _I=$((_I+1)); fi;;
+    u) h="${_T:_I+2:4}"; if [[ "$h" =~ ^[0-9A-Fa-f]{4}$ ]]; then if [[ "$h" =~ ^[Dd][89A-Fa-f] ]]; then :; else printf -v c '\u'"$h"; _LIT+="$c"; fi; _I=$((_I+6)); else _LIT+='\'; _I=$((_I+1)); fi;;
     [0-7])
       j=$((_I+1)); val=0; local cnt=0
       while [ "$j" -lt "${#_T}" ] && [ "$cnt" -lt 3 ]; do d="${_T:j:1}"; case "$d" in [0-7]) val=$((val*8+d)); j=$((j+1)); cnt=$((cnt+1));; *) break;; esac; done
-      printf -v c '%02x' "$((val & 255))"; printf -v c '\x'"$c"; _LIT+="$c"; _I=$j;;
+      printf -v c '%08x' "$val"; printf -v c '\U'"$c"; _LIT+="$c"; _I=$j;;
     *) _LIT+='\'; _I=$((_I+1));;
   esac
 }
@@ -296,7 +336,7 @@ _eng_has_vis() {
 # Render a template string into `line`. Pure w.r.t. `now`/`input` (read globally).
 _render_template() {
   _T="$1"; local nn=${#_T} ch rest inner
-  # Pass 1: collect referenced json paths (+ cwd, for the :basename fallback).
+  # Pass 1: collect referenced json paths (+ cwd, always, for the :folder fallback chain).
   declare -A _seen=([cwd]=1); local -a REFS=(cwd) ppath
   _I=0
   while [ "$_I" -lt "$nn" ]; do
@@ -308,7 +348,9 @@ _render_template() {
         _I=$(( _I + 2 + ${#inner} ))
         ppath=""
         case "$inner" in
-          '?json.'*) ppath="${inner#\?json.}";;
+          # {?path} resolves against the JSON root with the `json.` prefix
+          # optional (mirrors Rust's cond.strip_prefix("json.").unwrap_or).
+          '?'*) ppath="${inner#\?}"; ppath="${ppath#json.}";;
           'json.'*) ppath="${inner#json.}"; ppath="${ppath%%:*}";;
         esac
         if [ -n "$ppath" ] && [ -z "${_seen[$ppath]:-}" ]; then REFS+=("$ppath"); _seen[$ppath]=1; fi
@@ -317,11 +359,21 @@ _render_template() {
     fi
     _I=$((_I+1))
   done
-  # One jq fork extracts every referenced path (0x1f-joined, slots preserved).
-  local prog="[" first=1 p _je
-  for p in "${REFS[@]}"; do [ "$first" = 1 ] || prog+=","; _ref_to_jq _je "$p"; prog+="$_je"; first=0; done
-  prog+='] | map(tostring) | join("\u001f")'
-  local -a _VALS=(); IFS=$'\x1f\n' read -r -a _VALS <<<"$(jq -r "$prog" <<<"$input" 2>/dev/null)"
+  # One jq fork extracts every referenced path. Paths are passed as DATA
+  # (--args …), never interpolated into the program, so a crafted {json.PATH}
+  # token cannot inject jq (e.g. read $ENV). Each value is TERMINATED (not just
+  # joined) by 0x1f so the slot count is exact, and we split on 0x1f ONLY —
+  # newlines inside a value are preserved, matching the Rust engine.
+  local prog="[" first=1 _je; local ix=0
+  for p in "${REFS[@]}"; do [ "$first" = 1 ] || prog+=","; _ref_to_jq _je "$ix"; prog+="$_je"; first=0; ix=$((ix+1)); done
+  # Canonicalize each value to mirror Rust's node_text EXACTLY (lib.rs):
+  #   array/object → "" (non-scalars are empty in both engines);
+  #   whole-valued number with |x|<9e15 → integer form (so `42.0`/`5e1` → `42`/`50`,
+  #     matching `format!("{}", x as i64)`); other numbers → jq's literal.
+  # Keeps `{json.path}` text and `{?json.path}` presence byte-identical to Rust.
+  prog+='] | map(((if (type=="array" or type=="object") then "" elif (type=="number" and . == floor and (if .<0 then -. else . end) < 9e15) then (floor|tostring) else tostring end) | gsub("\u001f";"")) + "\u001f") | join("")'
+  local -a _VALS=(); IFS=$'\x1f' read -r -d '' -a _VALS \
+    < <(jq -j "$prog" --args "${REFS[@]}" <<<"$input" 2>/dev/null)
   declare -A _FV=(); local k=0
   for p in "${REFS[@]}"; do _FV[$p]="${_VALS[k]:-}"; k=$((k+1)); done
 
@@ -347,7 +399,9 @@ _render_template() {
         if [[ "$inner" == '?'* ]]; then
           if _eng_active; then _eng_flush_lit; else _LIT=""; fi
           local cond="${inner#\?}"; cond="${cond#json.}"
-          [ -n "${_FV[$cond]:-}" ] && _FR+=(1) || _FR+=(0)
+          # An empty cond (`{?}`) is not a valid assoc subscript under set -u;
+          # treat it as absent, matching Rust (group dropped).
+          if [ -n "$cond" ] && [ -n "${_FV[$cond]:-}" ]; then _FR+=(1); else _FR+=(0); fi
           continue
         fi
         if _eng_active; then _eng_flush_lit; _eng_classify "$inner"; else _LIT=""; fi
@@ -465,7 +519,7 @@ fi
 # bash's printf handles floats, so no `awk` fork. Guard on a numeric
 # value so a malformed cost yields an empty segment, not a printf error.
 cost_str=""
-[[ "$cost_usd" =~ ^[0-9]+(\.[0-9]+)?$ ]] && printf -v cost_str '$%.2f' "$cost_usd"
+[[ "$cost_usd" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && { _round2 _cs "$cost_usd"; cost_str="\$${_cs}"; }
 
 duration_str=""
 [[ "$duration_ms" =~ ^[0-9]+$ ]] && fmt_dur duration_str "$(( duration_ms / 1000 ))"

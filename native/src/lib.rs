@@ -416,9 +416,12 @@ pub fn render_parsed(root: &J, now: i64) -> String {
     // Duration (elapsed) and cost form the trailing timing/cost group; set
     // it off from the quotas with a bullet separator.
     let dur = int_at(root, &["cost", "total_duration_ms"]).map(|ms| fmt_dur(ms / 1000));
+    // Cost via the same integer-cents round2 the template engine uses, so the
+    // hardcoded path and the engine (and bash) all agree on half-cent values.
     let cost = root
         .path(&["cost", "total_cost_usd"])
-        .and_then(|v| v.as_f64());
+        .filter(|v| matches!(v, J::Num(_)))
+        .map(|v| round2(&node_text(v)));
     if parts.len() > group_base && (dur.is_some() || cost.is_some()) {
         parts.push(format!("{D}·{R}"));
     }
@@ -426,7 +429,7 @@ pub fn render_parsed(root: &J, now: i64) -> String {
         parts.push(format!("{C}{dur}{R}"));
     }
     if let Some(cost) = cost {
-        parts.push(format!("{Y}${cost:.2}{R}"));
+        parts.push(format!("{Y}${cost}{R}"));
     }
 
     parts.join(" ")
@@ -478,9 +481,17 @@ fn tpl_resolve<'a>(root: &'a J, path: &[String]) -> Option<&'a J> {
 // jq-`tostring`-ish text for a raw scalar (null/absent → empty, like bash `// ""`).
 fn node_text(n: &J) -> String {
     match n {
-        J::Str(s) => s.clone(),
+        // Strip any embedded 0x1f: the bash engine reserves it as its field
+        // terminator and gsubs it out, so we must too for byte-identical output.
+        J::Str(s) => s.replace('\u{1f}', ""),
         J::Bool(b) => b.to_string(),
         J::Num(x) => {
+            // Mirrors the bash jq canonicalization in _render_template: a whole
+            // value below 9e15 renders as a plain integer (so 42.0/5e1 → 42/50);
+            // anything else falls back to the language's default number format.
+            // NOTE bounded contract: above 9e15 Rust's `{}` (expanded decimal)
+            // and jq's `tostring` (exponent) diverge — not reachable for real
+            // envelope fields (percentages, ms, cost, token counts).
             if *x == x.trunc() && x.abs() < 9e15 {
                 format!("{}", *x as i64)
             } else {
@@ -492,67 +503,154 @@ fn node_text(n: &J) -> String {
 }
 
 // Render one `{json.path:fmt}` to its string (empty if absent/not applicable).
+// Does the canonical text look numeric to bash's `[[ =~ ^-?[0-9]+(\.[0-9]+)?$ ]]`?
+fn is_numeric_text(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if i < b.len() && b[i] == b'-' {
+        i += 1;
+    }
+    let int_start = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    // Need ≥1 integer digit, and cap at 15 so the value stays within i64 and
+    // f64-exact range — mirrors the bash regex `^-?[0-9]{1,15}(\.[0-9]+)?$`, so
+    // an absurd magnitude renders empty in BOTH engines (no bash arithmetic
+    // error, no divergence) rather than overflowing. Real fields are far smaller.
+    let int_digits = i - int_start;
+    if int_digits == 0 || int_digits > 15 {
+        return false;
+    }
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        let frac_start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == frac_start {
+            return false; // a '.' must be followed by digits
+        }
+    }
+    i == b.len()
+}
+
+// Integer part of numeric text, mirroring bash `${v%.*}` (truncate toward zero).
+fn int_part(s: &str) -> i64 {
+    s.split('.').next().unwrap_or("").parse::<i64>().unwrap_or(0)
+}
+
+// Format numeric text as dollars.cents, rounding half-up on the DECIMAL TEXT
+// (not the f64) — locale- and float-formatter-independent, so it's byte-identical
+// to bash `_round2`. (Neither bash `printf %.2f` nor Rust `{:.2}` would agree
+// across engines on half-cent values; this integer-cents path does.)
+// Input is is_numeric_text-validated, so int_v fits i64.
+fn round2(s: &str) -> String {
+    let (sign, body) = match s.strip_prefix('-') {
+        Some(b) => ("-", b),
+        None => ("", s),
+    };
+    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+    let mut fp = frac.to_string();
+    fp.push_str("000"); // ensure ≥3 fractional digits to read the rounding digit
+    let d2: i64 = fp[0..2].parse().unwrap_or(0);
+    let round_up = fp.as_bytes()[2] >= b'5';
+    let mut cents = int.parse::<i64>().unwrap_or(0) * 100 + d2;
+    if round_up {
+        cents += 1;
+    }
+    format!("{sign}{}.{:02}", cents / 100, cents % 100)
+}
+
+// Render one {json.path:fmt} value. Operates on the field's CANONICAL TEXT
+// (node_text — the exact string the bash engine's jq step produces for that
+// field), then dispatches identically to statusline-command.sh's _fmt_field, so
+// the two engines render byte-for-byte the same for every field type.
 fn fmt_value(root: &J, path: &[String], fmt: Option<&str>, now: i64) -> String {
-    let node = tpl_resolve(root, path);
-    let num = node.and_then(|n| n.as_f64()).map(|f| f as i64);
+    let text = tpl_resolve(root, path).map(node_text).unwrap_or_default();
+    let numeric = is_numeric_text(&text);
     match fmt.unwrap_or("text") {
-        "short" => model_short(node.and_then(|n| n.as_str()).unwrap_or("")).to_string(),
-        // Pure last-path-component; empty value → empty (no workspace fallback).
-        "basename" => node
-            .and_then(|n| n.as_str())
-            .map(|s| s.rsplit('/').next().unwrap_or("").to_string())
-            .unwrap_or_default(),
+        "short" => model_short(&text).to_string(),
+        // Pure last-path-component; empty → empty (no workspace fallback).
+        "basename" => text.rsplit('/').next().unwrap_or("").to_string(),
         // The current folder: value → cwd → $PWD, then basename (matches the
-        // hardcoded folder segment, including its fallback chain).
+        // hardcoded folder segment's fallback chain).
         "folder" => {
-            let v = node
-                .and_then(|n| n.as_str())
-                .filter(|s| !s.is_empty())
-                .map(String::from)
-                .or_else(|| root.get("cwd").and_then(|n| n.as_str()).filter(|s| !s.is_empty()).map(String::from))
-                .or_else(|| std::env::var("PWD").ok())
-                .unwrap_or_default();
+            let v = if !text.is_empty() {
+                text.clone()
+            } else {
+                root.get("cwd")
+                    .and_then(|n| n.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .or_else(|| std::env::var("PWD").ok())
+                    .unwrap_or_default()
+            };
             v.rsplit('/').next().unwrap_or("").to_string()
         }
         "effort" => {
-            let s = node.and_then(|n| n.as_str()).unwrap_or("");
-            if s.is_empty() {
+            if text.is_empty() {
                 String::new()
             } else {
-                format!(" {}{s}{R}", effort_color(s))
+                format!(" {}{text}{R}", effort_color(&text))
             }
         }
-        "bar" => num.map(|n| render_bar(n, BAR_W)).unwrap_or_default(),
-        "pct" => num.map(|n| format!("{}{n}%{R}", pct_color(n))).unwrap_or_default(),
-        "pct-plain" => num.map(|n| format!("{n}%")).unwrap_or_default(),
-        "dur" => match num {
-            Some(ms) => {
-                let d = fmt_dur(ms / 1000);
+        "bar" => {
+            if numeric {
+                render_bar(int_part(&text), BAR_W)
+            } else {
+                String::new()
+            }
+        }
+        "pct" => {
+            if numeric {
+                let n = int_part(&text);
+                format!("{}{n}%{R}", pct_color(n))
+            } else {
+                String::new()
+            }
+        }
+        "pct-plain" => {
+            if numeric {
+                format!("{}%", int_part(&text))
+            } else {
+                String::new()
+            }
+        }
+        "dur" => {
+            if numeric {
+                let d = fmt_dur(int_part(&text) / 1000);
                 if d.is_empty() {
                     String::new()
                 } else {
                     format!("{C}{d}{R}")
                 }
+            } else {
+                String::new()
             }
-            None => String::new(),
-        },
-        "usd" => node
-            .and_then(|n| n.as_f64())
-            .map(|c| format!("{Y}${c:.2}{R}"))
-            .unwrap_or_default(),
-        "countdown" => match num {
-            Some(reset) => {
-                let d = if reset - now > 0 { fmt_dur(reset - now) } else { String::new() };
+        }
+        "usd" => {
+            if numeric {
+                format!("{Y}${}{R}", round2(&text))
+            } else {
+                String::new()
+            }
+        }
+        "countdown" => {
+            if numeric {
+                let diff = int_part(&text) - now;
+                let d = if diff > 0 { fmt_dur(diff) } else { String::new() };
                 if d.is_empty() {
                     String::new()
                 } else {
                     format!(" {D}↻{R}{W}{d}{R}")
                 }
+            } else {
+                String::new()
             }
-            None => String::new(),
-        },
-        // "text" and any unknown format → raw scalar.
-        _ => node.map(node_text).unwrap_or_default(),
+        }
+        // "text" and any unknown format → the raw canonical text.
+        _ => text,
     }
 }
 
@@ -818,19 +916,19 @@ fn classify_placeholder(inner: &str, root: &J, now: i64, items: &mut Vec<Item>) 
 // A smart `{sep}` is kept only when flanked by visible content on both sides
 // (scanning past transparent Gap/Zero/Empty; another Sep or a Newline blocks).
 fn has_vis(items: &[Item], idx: usize, forward: bool) -> bool {
-    let range: Vec<usize> = if forward {
-        (idx + 1..items.len()).collect()
-    } else {
-        (0..idx).rev().collect()
+    // Scan outward (mirrors bash `_eng_has_vis`): the nearest Vis means "flanked",
+    // a Sep/Newline/Bound blocks, everything else is transparent.
+    let found = |j: usize| match items[j].cls {
+        Cls::Vis => Some(true),
+        Cls::Sep | Cls::Newline | Cls::Bound => Some(false),
+        _ => None,
     };
-    for j in range {
-        match items[j].cls {
-            Cls::Vis => return true,
-            Cls::Sep | Cls::Newline | Cls::Bound => return false,
-            _ => {}
-        }
+    if forward {
+        (idx + 1..items.len()).find_map(found)
+    } else {
+        (0..idx).rev().find_map(found)
     }
-    false
+    .unwrap_or(false)
 }
 
 fn emit(items: &[Item]) -> String {

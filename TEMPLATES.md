@@ -43,7 +43,7 @@ fallback; default `1000000`) live in the same `env` block.
 
 | Token | Meaning |
 |---|---|
-| `{json.a.b.c}` | Value at that envelope path, as text. Any field works — see [Fields](#field-reference). |
+| `{json.a.b.c}` | Value at that envelope path, as text (scalars only — an array/object path is treated as empty). Any field works — see [Fields](#field-reference). |
 | `{json.a.b.c:format}` | Value rendered by a named **format** (bar, pct, dur, …). |
 | `{sep}` / `{sep:type}` | **Smart separator** — shown only when there's visible content on both sides. |
 | `{^}` | Invisible **boundary** — a smart separator won't scan across it (groups segments). |
@@ -137,11 +137,14 @@ A minimal line — model, context bar, cost:
 {bright_green}[{json.model.display_name:short}]{reset} {bright_white}ctx{reset} {json.context_window.used_percentage:bar} {sep} {json.cost.total_cost_usd:usd}
 ```
 
-Show lines changed and the git branch (when present):
+Show lines changed and the current git worktree path (when present):
 
 ```
 {json.model.display_name:short}{?json.workspace.git_worktree} {magenta}{json.workspace.git_worktree}{reset}{/} {green}+{json.cost.total_lines_added}{reset}/{red}-{json.cost.total_lines_removed}{reset}
 ```
+
+(`workspace.git_worktree` is the repo's worktree path, not the branch name — see
+the [available data](https://code.claude.com/docs/en/statusline#available-data).)
 
 Two rows (git/dir on top, metrics below):
 

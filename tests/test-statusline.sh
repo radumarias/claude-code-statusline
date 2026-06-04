@@ -209,16 +209,20 @@ assert_contains "cost \$11.55"        "$(render_plain '{"model":{"display_name":
 assert_contains "cost pads to 2 dp"   "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":2}}')"     '$2.00'
 assert_contains "cost small value"    "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":0.08}}')"  '$0.08'
 assert_contains "cost colored yellow (93)" "$(render '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":11.55}}')" $'\033[93m$11.55'
-# Rounding: the script feeds jq's string straight to printf '%.2f', so it follows
-# C printf rounding of the IEEE-754 value (round-half-to-even, modulo float
-# representation). These are the values the script ACTUALLY produces — pin them
-# so a rounding-mode regression (e.g. switching to integer-cents) is caught.
-assert_contains "rounding 2.675 -> \$2.67 (round-half-even)" \
-  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":2.675}}')" '$2.67'
-assert_contains "rounding 1.005 -> \$1.00 (float repr below .005)" \
-  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":1.005}}')" '$1.00'
-assert_contains "rounding 0.125 -> \$0.12 (round-half-even)" \
-  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":0.125}}')" '$0.12'
+# Rounding: cost goes through `_round2` — integer-cents, round-HALF-UP on the
+# decimal text (NOT printf %.2f). This is deterministic and byte-identical to the
+# native binary (printf %.2f and Rust {:.2} disagreed on half-cent values like
+# 11.555/0.005; round2 does not). Pin the half-up values incl. carry.
+assert_contains "rounding 2.675 -> \$2.68 (half-up)" \
+  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":2.675}}')" '$2.68'
+assert_contains "rounding 1.005 -> \$1.01 (half-up)" \
+  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":1.005}}')" '$1.01'
+assert_contains "rounding 0.125 -> \$0.13 (half-up)" \
+  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":0.125}}')" '$0.13'
+assert_contains "rounding 11.555 -> \$11.56 (half-up; was the bash↔Rust divergence)" \
+  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":11.555}}')" '$11.56'
+assert_contains "rounding 9.995 -> \$10.00 (carry)" \
+  "$(render_plain '{"model":{"display_name":"Opus"},"cost":{"total_cost_usd":9.995}}')" '$10.00'
 
 echo "== missing / empty fields yield no broken segments =="
 empty_out="$(render_plain '{}')"
@@ -285,6 +289,8 @@ assert_eq "tpl 256-color token" $'\033[38;5;208mx\033[0m' "$(render_tpl '{fg256:
 # Smart separator: shown only when flanked by content on both sides.
 assert_eq "tpl sep shown when flanked" "a · b" "$(render_tpl_plain 'a {sep} b' '{}')"
 assert_eq "tpl sep dropped when right empty" "a" "$(render_tpl_plain 'a {sep} {json.no.field}' '{}')"
+assert_eq "tpl sep dropped when left empty" "b" "$(render_tpl_plain '{json.no.field} {sep} b' '{}')"
+assert_eq "tpl sep:space dropped when left empty" "b" "$(render_tpl_plain '{json.no.field}{sep:space}b' '{}')"
 # Auto-collapse: empty field doesn't leave a double space.
 assert_eq "tpl auto-collapse empty field" "a b" "$(render_tpl_plain 'a {json.no.field} b' '{}')"
 # Conditional group: hidden when field absent, shown when present.
@@ -301,6 +307,35 @@ assert_eq "tpl multi-line" $'Opus\nhigh' "$(render_tpl_plain '{json.model.displa
 # Escapes: \e and \033 both yield ESC.
 assert_eq "tpl \\e escape" $'\033[1mX\033[0m' "$(render_tpl '\e[1mX\e[0m' '{}')"
 assert_eq "tpl \\033 escape" $'\033[1mX\033[0m' "$(render_tpl '\033[1mX\033[0m' '{}')"
+# \xHH and \NNN name a Unicode codepoint emitted as UTF-8 (matches Rust); a lone
+# surrogate from \uHHHH is dropped (char::from_u32 → None).
+assert_eq "tpl \\xHH escape" $'\xc3\x83' "$(render_tpl '\xC3' '{}')"
+assert_eq "tpl \\NNN octal escape" $'\xc3\x83' "$(render_tpl '\303' '{}')"
+assert_eq "tpl \\uHHHH unicode escape" $'\xe2\x99\xa5' "$(render_tpl '♥' '{}')"
+assert_eq "tpl lone surrogate dropped" "[]" "$(render_tpl_plain '[\uD83D]' '{}')"
+# pct-plain (no color) and sep glyph variants.
+assert_eq "tpl pct-plain" "42%" "$(render_tpl_plain '{json.context_window.used_percentage:pct-plain}' "$tpl_env")"
+# pct (colored): green below 50, red at/above 80.
+assert_eq "tpl pct colored green" $'\033[92m42%\033[0m' "$(render_tpl '{json.context_window.used_percentage:pct}' "$tpl_env")"
+assert_eq "tpl pct colored red" $'\033[91m90%\033[0m' "$(render_tpl '{json.context_window.used_percentage:pct}' '{"context_window":{"used_percentage":90}}')"
+assert_eq "tpl sep:dot" "a • b" "$(render_tpl_plain 'a {sep:dot} b' '{}')"
+assert_eq "tpl sep:slash" "a / b" "$(render_tpl_plain 'a {sep:slash} b' '{}')"
+assert_eq "tpl sep:space" "a b" "$(render_tpl_plain 'a{sep:space}b' '{}')"
+# Background color variants.
+assert_eq "tpl bg256" $'\033[48;5;200mo\033[0m' "$(render_tpl '{bg256:200}o{reset}' '{}')"
+assert_eq "tpl bgrgb" $'\033[48;2;10;20;30mo\033[0m' "$(render_tpl '{bgrgb:10,20,30}o{reset}' '{}')"
+assert_eq "tpl bg#hex" $'\033[48;2;255;0;128mo\033[0m' "$(render_tpl '{bg#ff0080}o{reset}' '{}')"
+# A boolean false renders (jq // would drop it); group around it is present.
+assert_eq "tpl boolean false" "ABfalseCD" "$(render_tpl_plain 'A{?json.x.y}B{json.x.y}C{/}D' '{"x":{"y":false}}')"
+# {?path} without the json. prefix resolves against the root, like Rust.
+assert_eq "tpl bare cond" "FOUND" "$(render_tpl_plain '{?foo}FOUND{/}' '{"foo":"bar"}')"
+# A jq-injection attempt via a {json.PATH} token leaks nothing (path is data).
+assert_eq "tpl no jq injection" "LEAK=" "$(HOME=secret render_tpl_plain 'LEAK={json.nope // $ENV.HOME) | (.}' '{}')"
+# :countdown via the template engine (its own regex+delta branch, distinct from
+# the hardcoded path): a future reset shows the ↻ glyph; reset==now is suppressed.
+cd_now="$(printf '%(%s)T' -1)"
+assert_contains "tpl countdown non-zero" "$(render_tpl '{json.r.resets_at:countdown}' '{"r":{"resets_at":'"$((cd_now+5400))"'}}')" $'↻'
+assert_eq "tpl countdown at-now suppressed" "[]" "$(render_tpl_plain '[{json.r.resets_at:countdown}]' '{"r":{"resets_at":'"$cd_now"'}}')"
 # Malformed templates must not error under set -u (exit 0, output is best-effort).
 assert_true "tpl unterminated brace no error" bash -c 'printf "%s" "{}" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS="{json.model" bash "'"$SCRIPT"'"'
 assert_true "tpl unknown color no error" bash -c 'printf "%s" "{}" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_FIELDS="{octarine}x{reset}" bash "'"$SCRIPT"'"'

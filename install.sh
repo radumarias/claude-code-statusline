@@ -121,5 +121,5 @@ else
 fi
 
 echo "✓ done — Claude Code will use: $command_str"
-echo "  Layout template written to settings.json env.CLAUDE_STATUSLINE_FIELDS (edit it, or ask Claude — see docs/TEMPLATES.md)."
+echo "  Layout template written to settings.json env.CLAUDE_STATUSLINE_FIELDS (edit it, or ask Claude — see TEMPLATES.md)."
 echo "  Restart Claude Code (or just interact) to see it."
