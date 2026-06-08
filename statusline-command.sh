@@ -362,7 +362,7 @@ _eng_has_vis() {
 
 # Render a template string into `line`. Pure w.r.t. `now`/`input` (read globally).
 _render_template() {
-  _T="$1"; local nn=${#_T} ch rest inner
+  _T="$1"; local nn=${#_T} ch rest inner win
   # Pass 1: collect referenced json paths (+ cwd, always, for the :folder fallback chain).
   declare -A _seen=([cwd]=1); local -a REFS=(cwd) ppath
   _I=0
@@ -370,8 +370,12 @@ _render_template() {
     ch="${_T:_I:1}"
     if [ "$ch" = '\' ]; then _I=$((_I+2)); continue; fi
     if [ "$ch" = '{' ]; then
-      rest="${_T:_I+1}"; inner="${rest%%\}*}"
-      if [ "$inner" != "$rest" ]; then
+      # Find the closing '}' WITHOUT copying the whole remaining tail per brace.
+      # Placeholders are short, so a 64-char window usually contains the '}';
+      # `${win%%\}*}` shorter than `win` ⇒ '}' was inside it (inner is exact).
+      # Only when the window holds no '}' do we slice the full tail (rare).
+      win="${_T:_I+1:64}"; inner="${win%%\}*}"
+      if [ "${#inner}" -ne "${#win}" ] || { rest="${_T:_I+1}"; inner="${rest%%\}*}"; [ "${#inner}" -ne "${#rest}" ]; }; then
         _I=$(( _I + 2 + ${#inner} ))
         ppath=""
         case "$inner" in
@@ -415,8 +419,10 @@ _render_template() {
       continue
     fi
     if [ "$ch" = '{' ]; then
-      rest="${_T:_I+1}"; inner="${rest%%\}*}"
-      if [ "$inner" != "$rest" ]; then
+      # Same windowed closing-'}' scan as Pass 1 — avoids the whole-tail copy
+      # per brace; full-tail slice only when the window holds no '}'.
+      win="${_T:_I+1:64}"; inner="${win%%\}*}"
+      if [ "${#inner}" -ne "${#win}" ] || { rest="${_T:_I+1}"; inner="${rest%%\}*}"; [ "${#inner}" -ne "${#rest}" ]; }; then
         _I=$(( _I + 2 + ${#inner} ))
         if [ "$inner" = "/" ]; then
           if _eng_active; then _eng_flush_lit; else _LIT=""; fi
