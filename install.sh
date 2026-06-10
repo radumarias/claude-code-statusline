@@ -123,3 +123,21 @@ fi
 echo "✓ done — Claude Code will use: $command_str"
 echo "  Layout template written to settings.json env.CLAUDE_STATUSLINE_TEMPLATE (edit it, or ask Claude — see TEMPLATES.md)."
 echo "  Restart Claude Code (or just interact) to see it."
+
+# Informational only (never blocks): the PARENT's spawn mechanism — set by how
+# Claude Code itself was installed — can cost more per call than anything in
+# this repo. Measured (native/bench-parent/spawn-ladder.c): fork+exec scales
+# ~22 µs per MB of parent RSS (~10-15 ms/call at a 450-500 MB session);
+# posix_spawn (the native installer's runtime) is flat ~0.2-0.5 ms. See README
+# "What the parent pays".
+if [ -d "$HOME/.local/share/claude/versions" ]; then
+  echo "  Claude Code install: native — statusline spawn cost is flat (~0.4 ms/call, any session size)."
+else
+  claude_bin="$(command -v claude 2>/dev/null || true)"
+  if [ -n "$claude_bin" ] && head -c 200 "$claude_bin" 2>/dev/null | grep -q "node"; then
+    echo "  Note: your Claude Code appears to run under Node (npm install). Node spawns each"
+    echo "  status-line refresh via fork(), costing ~22 µs per MB of session memory (~10 ms/call"
+    echo "  at 450 MB). Claude Code's native installer uses posix_spawn (flat ~0.4 ms) — migrating"
+    echo "  it saves more than any statusline tweak: https://code.claude.com/docs/en/setup"
+  fi
+fi

@@ -303,6 +303,28 @@ irreducible `execve` + kernel page setup + Rust init.
 > captures `$EPOCHREALTIME` directly, so ~0.4 ms is the binary's real warm cost; the
 > in-process logic bench above is unaffected.
 
+### What the *parent* pays (your Claude Code install matters more than this repo)
+
+Everything above is the **child's** cost. The parent (Claude Code) also pays to *create*
+the process, and that cost depends on **how Claude Code itself was installed** — because it
+sets which spawn syscall the runtime uses:
+
+| parent spawn mechanism | per-call cost (measured) | scales with session memory? |
+|---|---|---|
+| `posix_spawn` (native/Bun installer) | flat **~0.2–0.5 ms** | no — same at 50 MB and 1 GB |
+| `fork()+exec` (Node/npm runtimes) | **~22 µs per MB** of parent RSS | yes — ~10–15 ms/call at a typical 450–500 MB session |
+
+Measured on this host with a paired interleaved A/B harness
+([`native/bench-parent/spawn-ladder.c`](native/bench-parent/spawn-ladder.c) — dev-only,
+4 KB pages forced to match Claude Code's real heap; Linux 7.0, glibc, 2026-06). An in-vivo
+probe of the running **native-installed** Claude Code (child-reap `cminflt` markers +
+parent `stime` ticks at refresh moments) confirmed it uses the **flat posix_spawn path**,
+and that the status line refreshes once per `refreshInterval` (60 s) plus once per state
+change — so with the native install the *entire* per-refresh cost is ~0.4 ms, parent
+included. If your Claude Code runs under **Node** (npm install), the fork tax above dwarfs
+anything this repo can optimize — migrating Claude Code to the native installer is worth
+~25× more than the script→binary switch.
+
 ## Benchmark
 
 `bench.sh` measures wall time, CPU, CPU%, peak RAM, and forks, for either the bash script

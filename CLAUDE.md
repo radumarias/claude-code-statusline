@@ -82,8 +82,9 @@ A multi-agent brainstorm vetted ~22 candidate optimizations against the ~0.4 ms 
 **rejected** — don't re-propose without new evidence:
 - **Daemon/socket front-end or native session cache** — *net regression* (+0.5…+2.3 ms):
   Claude Code still forks a client each call, and a warm cache round-trip ≈ the 6 µs render
-  it would replace. (A `SessionStart` `cat ~/.claude/claude-statusline >/dev/null` page-cache
-  prewarm for the cold first call is the only legitimate keep-resident lever.)
+  it would replace. (A `SessionStart` page-cache prewarm hook was also measured and
+  **rejected**: the cold-start delta it would save is ~0.3–1.7 ms **once per boot**, while
+  the hook itself costs ~2–5 ms on *every* session start — net negative. Don't implement it.)
 - **`target-cpu=native` / PGO / `build-std`** — recompile only the 6 µs logic (can't touch
   glibc's prebuilt IFUNC resolvers); PGO breaks the one-command offline build; `build-std`
   is nightly (breaks stable-Rust). Keep them out of the default build.
@@ -95,6 +96,21 @@ A multi-agent brainstorm vetted ~22 candidate optimizations against the ~0.4 ms 
   round-half-to-even). The in-process logic is not worth optimizing.
 - **Strip `.eh_frame` / `-z norelro` / self-provided `mem*`** — demand-paged dead bytes or
   sub-µs; some flags break under rust-lld. No runtime payoff; subsumed by musl.
+- **Parent-side spawn cost — investigated and CLOSED (2026-06).** The per-call cost the
+  *parent* (Claude Code) pays depends on its spawn mechanism, not on anything in this repo:
+  `fork()+exec` scales ~22 µs per MB of parent RSS (~10–15 ms/call at a 450–500 MB session),
+  `posix_spawn` is flat ~0.2–0.5 ms regardless of parent size (measured: paired interleaved
+  A/B harness in `native/bench-parent/spawn-ladder.c`, 4 KB pages forced, 50/250/500/1000 MB
+  RSS-asserted ballast). An in-vivo probe of the running **native (Bun) Claude Code**
+  (statusline reaps identified by parent `cminflt` jumps of ~185/refresh; parent `stime`
+  showed **no** ~1-tick page-table-copy burst at those moments on a 322 MB *or* 483 MB
+  session) confirmed it uses the **flat posix_spawn path**, refreshing once per
+  `refreshInterval` (60 s) + once per state change. So the benched ~0.4 ms IS the production
+  cost on native installs; the fork tax only exists under Node/npm-installed Claude Code and
+  is fixable only by migrating that install — not from this repo. **The latency program is
+  closed; don't re-open without a Claude Code runtime change.** Re-check method: sample a
+  live claude PID's `/proc/<pid>/stat` `cminflt`+`stime` at 0.5 s for ~3 min and test for
+  stime ticks coincident with the cminflt reap markers.
 
 ## Install it for the user
 
