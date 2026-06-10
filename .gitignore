@@ -1,2 +1,5 @@
 # graphify knowledge-graph output — generated from tracked files, regenerate with `/graphify .`
 graphify-out/
+
+# dev-only spawn-cost harness binary (build: gcc -O2 -o spawn-ladder spawn-ladder.c)
+native/bench-parent/spawn-ladder
