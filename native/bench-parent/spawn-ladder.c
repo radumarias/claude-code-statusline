@@ -40,6 +40,7 @@
 extern char **environ;
 static char *const *child_argv;
 static int devnull_r, devnull_w;
+static posix_spawn_file_actions_t fa;  // built once in main; reused every call
 
 static long rss_kb(void) {
     FILE *f = fopen("/proc/self/status", "r");
@@ -71,24 +72,17 @@ static double t_fork(void) {
         execv(child_argv[0], child_argv);
         _exit(127);
     }
-    int st;
-    waitpid(p, &st, 0);
+    waitpid(p, NULL, 0);
     return now_us() - t0;
 }
 
 static double t_spawn(void) {
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, devnull_r, 0);
-    posix_spawn_file_actions_adddup2(&fa, devnull_w, 1);
     double t0 = now_us();
     pid_t p;
     int rc = posix_spawn(&p, child_argv[0], &fa, NULL, child_argv, environ);
-    int st;
-    if (rc == 0) waitpid(p, &st, 0);
-    double dt = now_us() - t0;
-    posix_spawn_file_actions_destroy(&fa);
-    return rc == 0 ? dt : -1;
+    if (rc) { fprintf(stderr, "posix_spawn: %s\n", strerror(rc)); exit(1); }
+    waitpid(p, NULL, 0);
+    return now_us() - t0;
 }
 
 int main(int argc, char **argv) {
@@ -96,6 +90,9 @@ int main(int argc, char **argv) {
     child_argv = argc > 1 ? &argv[1] : defv;
     devnull_r = open("/dev/null", O_RDONLY);
     devnull_w = open("/dev/null", O_WRONLY);
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, devnull_r, 0);
+    posix_spawn_file_actions_adddup2(&fa, devnull_w, 1);
 
     const int iters = 150;
     const long sizes_mb[] = {50, 250, 500, 1000};
@@ -109,7 +106,8 @@ int main(int argc, char **argv) {
 
     for (int s = 0; s < nsizes; s++) {
         size_t want = (size_t)sizes_mb[s] * 1024 * 1024;
-        ballast = realloc(ballast, want);
+        free(ballast);  // fresh block per rung: realloc would memcpy ~0.5 GB of throwaway fill
+        ballast = malloc(want);
         if (!ballast) { fprintf(stderr, "alloc failed\n"); return 1; }
         madvise(ballast, want, MADV_NOHUGEPAGE);
         for (size_t i = 0; i < want; i += 4096) ballast[i] = (char)i;
