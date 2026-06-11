@@ -2,30 +2,41 @@
 # Installer for the Claude Code status line.
 #
 # What it does:
-#   1. Installs the bash script to ~/.claude/statusline-command.sh (always —
+#   1. Installs the bash script to ~/.claude/statusline-command.sh (always --
 #      it's the portable default and the fallback).
 #   2. With --native (or NATIVE=1): also builds the Rust binary and points
 #      Claude Code at it instead (faster + less RAM; see README "Native fast
 #      path"). Requires cargo; falls back to the script if it's missing.
 #   3. Merges the `statusLine` block into ~/.claude/settings.json (creating it
 #      if missing, backing it up first, preserving every other key).
+#   4. With --subagent (or SUBAGENT=1): also installs the subagent status line
+#      script and merges the `subagentStatusLine` block (opt-in; not enabled by
+#      default). Requires jq and bash 4.2+.
 #
 # Safe to re-run. Requires: bash 4.2+, jq. --native also needs cargo.
 #
 # Usage:
 #   ./install.sh                      # script, idle refresh 60s
 #   ./install.sh --native             # build + use the native binary
+#   ./install.sh --subagent           # also install the subagent status line
+#   ./install.sh --native --subagent  # both
 #   REFRESH_INTERVAL=300 ./install.sh
 set -euo pipefail
 
 REFRESH_INTERVAL="${REFRESH_INTERVAL:-60}"
 NATIVE="${NATIVE:-0}"
-[ "${1:-}" = "--native" ] && NATIVE=1
+SUBAGENT="${SUBAGENT:-0}"
+for _arg in "$@"; do
+  case "$_arg" in --native) NATIVE=1;; --subagent) SUBAGENT=1;; esac
+done
+unset _arg
 
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_SRC="$HERE/statusline-command.sh"
 SCRIPT_DST="$CLAUDE_DIR/statusline-command.sh"
+SUBAGENT_SCRIPT_SRC="$HERE/subagent-statusline-command.sh"
+SUBAGENT_SCRIPT_DST="$CLAUDE_DIR/subagent-statusline-command.sh"
 BIN_DST="$CLAUDE_DIR/claude-statusline"
 SETTINGS="$CLAUDE_DIR/settings.json"
 
@@ -121,5 +132,23 @@ else
 fi
 
 echo "✓ done — Claude Code will use: $command_str"
-echo "  Layout template written to settings.json env.CLAUDE_STATUSLINE_TEMPLATE (edit it, or ask Claude — see TEMPLATES.md)."
+echo "  Layout template written to settings.json env.CLAUDE_STATUSLINE_TEMPLATE (edit it, or ask Claude -- see TEMPLATES.md)."
 echo "  Restart Claude Code (or just interact) to see it."
+
+# ── Subagent status line (opt-in: --subagent or SUBAGENT=1) ──────────
+if [ "$SUBAGENT" = 1 ]; then
+  [ -f "$SUBAGENT_SCRIPT_SRC" ] || { echo "error: $SUBAGENT_SCRIPT_SRC not found." >&2; exit 1; }
+  echo "→ installing subagent script to $SUBAGENT_SCRIPT_DST"
+  cp "$SUBAGENT_SCRIPT_SRC" "$SUBAGENT_SCRIPT_DST"
+  chmod +x "$SUBAGENT_SCRIPT_DST"
+
+  subagent_block=$(jq -n --arg cmd "bash ~/.claude/subagent-statusline-command.sh" \
+    '{type:"command", command:$cmd}')
+
+  tmp2=$(mktemp)
+  jq --argjson sl "$subagent_block" '.subagentStatusLine = $sl' "$SETTINGS" > "$tmp2" \
+    && mv "$tmp2" "$SETTINGS"
+
+  echo "✓ subagent status line installed — Claude Code will style agent-panel rows."
+  echo "  To uninstall, remove the subagentStatusLine block from ~/.claude/settings.json."
+fi

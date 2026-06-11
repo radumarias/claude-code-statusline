@@ -3,10 +3,11 @@
 #
 # Runs, in order:
 #   1. The bash test suite          (tests/test-statusline.sh)
-#   2. Static checks                (tests/test-lint.sh — bash -n + shellcheck)
+#   1b. Subagent test suite         (tests/test-subagent-statusline.sh)
+#   2. Static checks                (tests/test-lint.sh -- bash -n + shellcheck)
 #   3. The Rust unit tests          (cargo test, under native/)
-#   4. Script↔binary parity check   (./parity-check.sh)
-#   5. Exhaustive parity matrix     (tests/test-parity-matrix.sh — field×format,
+#   4. Script<->binary parity check (./parity-check.sh)
+#   5. Exhaustive parity matrix     (tests/test-parity-matrix.sh -- field x format,
 #      every color token, character/escape torture, structural + fuzz)
 #
 # Items 1–2 need only bash + jq. Items 3–4 need cargo (and build the native
@@ -52,6 +53,9 @@ skip() {
 
 # ── 1. Bash test suite ───────────────────────────────────────────────
 run "bash test suite (tests/test-statusline.sh)" bash "$HERE/tests/test-statusline.sh"
+
+# ── 1b. Subagent test suite ───────────────────────────────────────────
+run "subagent test suite (tests/test-subagent-statusline.sh)" bash "$HERE/tests/test-subagent-statusline.sh"
 
 # ── 2. Static checks (bash -n + shellcheck) ──────────────────────────
 run "static checks (tests/test-lint.sh)" bash "$HERE/tests/test-lint.sh"

@@ -92,3 +92,28 @@ list, and run `./run-tests.sh`. Keep `DEFAULT_TEMPLATE` byte-identical in both f
 - **Guard numerics** with a regex before arithmetic/`printf` (`set -u` is on).
 - **Color helpers:** `pct_color <n>` (green/yellow/red by severity) for plain numbers;
   `render_bar <pct> [width]` for a gradient bar. Color vars: `G W D Y C R`, reset `R`.
+
+## Subagent status line (`subagent-statusline-command.sh`)
+
+The subagent line is a **separate script** — its stdin/stdout contract differs fundamentally
+from the single-line main script:
+
+- **stdin** — one JSON object for ALL visible tasks: `{"columns": N, "tasks": [...]}`.
+  Each task has: `id`, `name`, `type`, `status`, `description`, `label`, `startTime`,
+  `tokenCount`, `tokenSamples`, `cwd`.
+- **stdout** — one compact JSON line per overridden row: `{"id":"<id>","content":"<row>"}`.
+  Omit a task's line to keep the default rendering; emit empty `content` to hide the row.
+
+The script uses **one `jq` call** (passed `$E = ESC` via `--arg`) that maps `.tasks[]` to
+styled rows in a single pass. ANSI color sequences are built inside jq: `$E + "[92m"` etc.
+
+### Extending the subagent rows
+
+To change what each row displays (e.g. add elapsed time, task type, or a mini bar):
+
+1. Edit the `jq -c ... '...'` program in `subagent-statusline-command.sh`.
+2. Add new expressions in the pipeline before `{id: .id, content: ...}`.
+3. The `startTime` field is a Unix timestamp (ms); pass `$now` via `--argjson now "$(printf '%(%s)T' -1)"` if you need elapsed time.
+4. Test: `echo '{"columns":80,"tasks":[...]}' | bash subagent-statusline-command.sh`.
+
+A native (`native/`) reimplementation for the subagent line is tracked as a follow-up.
