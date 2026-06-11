@@ -5,9 +5,11 @@ whose stdout is shown in the bottom bar. Your job when a user opens this repo is
 them **install**, **customize**, or **extend** it. Keep edits faithful to the existing
 style and the performance constraints below.
 
-## The one file that matters
+## The files that matter
 
 `statusline-command.sh` — reads a JSON envelope from **stdin** and prints one line.
+`subagent-statusline-command.sh` — reads a tasks-array envelope and prints one JSON line
+per task row (opt-in; different stdin/stdout contract — see `EXTENDING.md`).
 Everything else (`install.sh`, `settings.example.json`, README, `EXTENDING.md`) is
 packaging/docs.
 
@@ -209,6 +211,15 @@ It targets ~15 ms/run because Claude Code calls it frequently. Preserve these:
   matching `sonnet` and shows a `son` segment if present. Current Claude Code does **not**
   put that bucket in the envelope (only `five_hour` + all-models `seven_day`), so it stays
   hidden until a future version adds it. It is NOT available from any local cache or CLI.
+- **Install / configure the subagent status line** → run `./install.sh --subagent` (opt-in).
+  This installs `subagent-statusline-command.sh` and merges the `subagentStatusLine` block
+  into `settings.json`. The subagent script has a **different stdin/stdout contract** from the
+  main script: stdin is `{"columns": N, "tasks": [...]}` and stdout is one JSON line per
+  overridden row (`{"id":"<id>","content":"<row>"}`). See `EXTENDING.md` for details.
+- **Change subagent row styling** → edit `subagent-statusline-command.sh`'s `jq` program.
+  The ANSI colors are built from `$E` (ESC byte, passed via `--arg E $'\033'`). Add
+  new fields from `.tasks[]` to the row by extending the jq pipeline before the final
+  `{id: .id, content: ...}` object. No parity check needed (no native mirror yet).
 
 ## Field source of truth
 

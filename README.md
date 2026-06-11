@@ -83,15 +83,21 @@ https://github.com/radumarias/claude-code-statusline
 git clone https://github.com/radumarias/claude-code-statusline.git
 cd claude-code-statusline
 
-./install.sh            # bash script (default — needs jq + bash 4.2+, no build)
+./install.sh                      # bash script (default — needs jq + bash 4.2+, no build)
 # …or…
-./install.sh --native   # build & use the native binary (needs cargo)
+./install.sh --native             # build & use the native binary (needs cargo)
+# …add subagent styling (opt-in):
+./install.sh --subagent           # also install the subagent status line
+./install.sh --native --subagent  # native binary + subagent status line
 ```
 
 Either way it installs to `~/.claude/` and merges the `statusLine` block into
 `~/.claude/settings.json` (backing it up first, preserving all your other settings).
 `--native` falls back to the script if `cargo` isn't found. Set a different idle refresh
 with `REFRESH_INTERVAL=300 ./install.sh`.
+
+`--subagent` additionally installs `subagent-statusline-command.sh` and merges the
+`subagentStatusLine` block — see [Subagent status line](#subagent-status-line-optional) below.
 
 ### Option C — manual
 
@@ -411,6 +417,65 @@ throttled reprint — stdin is read with a bash builtin, not `cat`). At the defa
 `refreshInterval: 60` that's a negligible, periodic blip. (Wall/CPU/RAM need bash 5+;
 peak-RAM and fork-count are Linux-only and degrade gracefully elsewhere.)
 
+## Subagent status line (optional)
+
+The agent panel rows — shown below the prompt when subagents are running — can be styled
+to match the main status line. This is **opt-in**: the main status line installs and works
+without it.
+
+```
+● my-agent-task          1.5k
+✓ completed-task          800
+✗ failed-task
+```
+
+Each row shows a **color-coded status dot** (green = running, dim = completed, red = failed,
+yellow = paused) and a **compact token count** (1500 → `1.5k`, 2M → `2.0M`).
+
+### Install the subagent status line
+
+```bash
+./install.sh --subagent           # adds subagentStatusLine to settings.json
+./install.sh --native --subagent  # native binary (main) + subagent script
+```
+
+Or manually: copy `subagent-statusline-command.sh` to `~/.claude/` and add this to
+`~/.claude/settings.json`:
+
+```json
+{
+  "subagentStatusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/subagent-statusline-command.sh"
+  }
+}
+```
+
+### How it works
+
+Claude Code calls the command with all visible task rows as a single JSON object
+(`{"columns": 120, "tasks": [...]}`) on stdin. The script runs **one `jq` pass** over
+`.tasks[]` and emits one `{"id":"<id>","content":"<row>"}` JSON line per overridden row.
+Omitting a task's line keeps Claude Code's default rendering; an empty `content` hides it.
+
+Each task provides: `id`, `name`, `type`, `status`, `description`, `label`, `startTime`,
+`tokenCount`, `tokenSamples`, `cwd`. The script uses `.label ?? .name` for the display
+name and `.tokenCount` for the token count.
+
+### Verify
+
+```bash
+echo '{"columns":80,"tasks":[{"id":"t1","label":"my-agent","status":"running","tokenCount":1500},{"id":"t2","label":"tool-call","status":"completed","tokenCount":800}]}' \
+  | bash ~/.claude/subagent-statusline-command.sh
+```
+
+Each output line should be valid JSON: `{"id":"t1","content":"...colored row..."}`.
+
+### Native binary parity
+
+A native (`native/`) reimplementation for the subagent line is a planned follow-up (tracked
+separately). The bash script is the current implementation.
+
 ## Tests
 
 ```bash
@@ -422,6 +487,8 @@ What it runs:
 - **`tests/test-statusline.sh`** — drives `statusline-command.sh` over many envelopes (model
   shortening, bars + percentages, reset/elapsed/cost formatting, missing/malformed-field guards,
   the Unit-Separator join, the throttle fast-path).
+- **`tests/test-subagent-statusline.sh`** — drives `subagent-statusline-command.sh` over sample
+  task envelopes (status glyphs, token-count formatting, name truncation, edge cases).
 - **`tests/test-lint.sh`** — `bash -n` (and `shellcheck` if present) on every script.
 - **`cargo test`** (in [`native/`](native/)) — unit tests for the JSON parser and `render`/
   `render_bar` (incl. malformed-input no-panic), an exact-output battery over the 15 envelopes,
