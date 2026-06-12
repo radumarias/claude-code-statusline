@@ -196,6 +196,47 @@ See [`EXTENDING.md`](EXTENDING.md) for adding/removing fields, and
 [`CLAUDE.md`](CLAUDE.md) — open this repo in Claude Code and it already knows how to
 set up, modify, and extend the status line for you.
 
+## Subagent status line (optional)
+
+Claude Code can also style the **agent panel** below the prompt — the rows it shows for
+background subagents. By default each row is a plain `name · description · token count`;
+with `subagent-statusline-command.sh` wired up they get the same treatment as the main
+line: a status-colored dot, a green→red **token-usage gradient bar**, the label in bright
+white, a compact token count, and the (width-aware, truncated) description.
+
+```
+● refactor-auth █████ 48.2k · migrate the login flow to the new client
+● docs          ░░░░░ 920   · update the README
+```
+
+It's **opt-in** — install it with the `--subagent` flag (alongside `--native` if you like):
+
+```bash
+./install.sh --subagent
+```
+
+That copies the script to `~/.claude/` and adds a `subagentStatusLine` block to
+`settings.json` (your existing settings, including the main `statusLine`, are preserved).
+The manual equivalent is in [`settings.example.json`](settings.example.json):
+
+```json
+"subagentStatusLine": {
+  "type": "command",
+  "command": "bash ~/.claude/subagent-statusline-command.sh"
+}
+```
+
+How it works: Claude Code pipes a single JSON object — the base hook fields plus `columns`
+(usable row width) and a `tasks` array — to the command once per refresh tick. The script
+makes **one `jq` pass** over `.tasks[]` and prints one `{"id","content"}` line per row it
+wants to override (omit a task ⇒ keep its default row; empty `content` ⇒ hide the row). The
+token bar is scaled **relative** to the busiest visible subagent, so you can compare
+consumers at a glance. Same hot-path discipline as the main line: one external program, no
+per-row forks. Native (`native/`) parity for this line is a follow-up; only the bash
+front-end exists today. See
+[`subagent-statusline-command.sh`](subagent-statusline-command.sh) and the docs at
+<https://code.claude.com/docs/en/statusline#subagent-status-lines>.
+
 ## How it's built (performance notes)
 
 It's deliberately cheap: the whole JSON envelope is parsed in **one** `jq` call (fields

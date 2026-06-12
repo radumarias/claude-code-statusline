@@ -87,6 +87,11 @@ render_plain() { render "$1" | strip_sgr; }
 render_tpl() { printf '%s' "$2" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="$1" bash "$SCRIPT"; }
 render_tpl_plain() { render_tpl "$1" "$2" | strip_sgr; }
 
+SUBAGENT="$ROOT/subagent-statusline-command.sh"
+# Render a subagent envelope (object with a .tasks array). Usage: sub '<json>'
+sub() { printf '%s' "$1" | bash "$SUBAGENT"; }
+sub_plain() { sub "$1" | strip_sgr; }
+
 NOW="$(printf '%(%s)T' -1)"
 
 echo "== statusline-command.sh: model name shortening =="
@@ -395,6 +400,58 @@ if [ -r "$INSTALL" ]; then
   rm -rf "$merge_tmp"
 else
   _bad "install.sh present"; printf '         %s not found\n' "$INSTALL"
+fi
+
+echo "== subagent-statusline-command.sh: protocol + styling =="
+if [ -r "$SUBAGENT" ]; then
+  # Full multi-row envelope: a task with an id is overridden; one without an id
+  # is dropped (kept at its default). Output is one JSON object per overridden row.
+  sub_env='{"columns":80,"tasks":[
+    {"id":"t1","name":"refactor","status":"running","description":"do the thing","tokenCount":48234},
+    {"id":"t2","name":"docs","status":"completed","description":"readme","tokenCount":920},
+    {"name":"noid","description":"keep default"}]}'
+  sub_out="$(sub "$sub_env")"
+  assert_eq "emits one line per task WITH an id (idless dropped)" "2" "$(printf '%s\n' "$sub_out" | grep -c .)"
+  assert_true "every emitted line is valid JSON" bash -c 'printf "%s\n" "$1" | jq -e . >/dev/null' _ "$sub_out"
+  assert_eq "first row carries its task id" "t1" "$(printf '%s\n' "$sub_out" | head -1 | jq -r '.id')"
+  assert_true "row content is non-empty" bash -c '[ -n "$(printf "%s\n" "$1" | head -1 | jq -r .content)" ]' _ "$sub_out"
+  assert_not_contains "no row emitted for the id-less task" "$sub_out" "noid"
+
+  # Styling parity with the main line: status dot, gradient bar glyphs, label
+  # color (97 bright white), token count, and the dim-grey description.
+  c1="$(printf '%s\n' "$sub_out" | head -1 | jq -r '.content')"
+  assert_contains "content has a status dot" "$c1" "●"
+  assert_contains "content has gradient bar glyphs" "$c1" "█"
+  assert_contains "content uses bright-white labels (97)" "$c1" $'\033[97m'
+  assert_contains "content shows the compact token count" "$c1" "48.2k"
+  assert_contains "content shows the description in dim grey (90)" "$c1" $'\033[90m'
+
+  # Empty / malformed / absent input ⇒ no output, exit 0 (every row default).
+  assert_eq "empty stdin emits nothing" "" "$(printf '' | bash "$SUBAGENT")"
+  assert_eq "no tasks array emits nothing" "" "$(sub '{"columns":80}')"
+  assert_eq "malformed JSON emits nothing (no error)" "" "$(sub 'not json at all')"
+  assert_true "malformed JSON still exits 0" bash -c 'printf "%s" "garbage" | bash "$1"' _ "$SUBAGENT"
+
+  # A task with no id can never be addressed ⇒ never emitted.
+  assert_eq "task without id is never emitted" "" "$(sub '{"tasks":[{"name":"x","tokenCount":5}]}')"
+
+  # Non-numeric / missing tokenCount must not error (numeric guard) — treated as 0.
+  bad_tok="$(sub '{"tasks":[{"id":"z","name":"x","tokenCount":"oops"}]}')"
+  assert_eq "non-numeric tokenCount yields a row (token 0)" "z" "$(printf '%s\n' "$bad_tok" | jq -r '.id')"
+  assert_contains "non-numeric tokenCount renders as 0" "$(printf '%s\n' "$bad_tok" | jq -r '.content')" "0"
+
+  # Newlines in a name/description must not break the one-row-per-line contract.
+  ml="$(printf '%s' '{"tasks":[{"id":"m","name":"a\nb","description":"c\nd"}]}' | bash "$SUBAGENT")"
+  assert_eq "newlines in fields stay on a single output line" "1" "$(printf '%s\n' "$ml" | grep -c .)"
+
+  # Narrow terminal: the description is dropped (no room) so the row fits.
+  narrow="$(sub '{"columns":18,"tasks":[{"id":"n","name":"longname","description":"far too wide to fit","tokenCount":1234}]}' | jq -r '.content' | strip_sgr)"
+  assert_not_contains "narrow row drops the long description" "$narrow" "far too wide"
+  # Wider terminal with the same task: the description (truncated) IS present.
+  wide="$(sub '{"columns":60,"tasks":[{"id":"n","name":"longname","description":"far too wide to fit here in this narrow box and beyond","tokenCount":1234}]}' | jq -r '.content' | strip_sgr)"
+  assert_contains "wider row keeps a truncated description with ellipsis" "$wide" "…"
+else
+  _bad "subagent-statusline-command.sh present"; printf '         %s not found\n' "$SUBAGENT"
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────

@@ -11,6 +11,22 @@ style and the performance constraints below.
 Everything else (`install.sh`, `settings.example.json`, README, `EXTENDING.md`) is
 packaging/docs.
 
+### The subagent status line (`subagent-statusline-command.sh`)
+
+A **separate, opt-in** script that styles the agent panel (the rows Claude Code shows for
+background subagents) to match the main line. Different contracts, so it does NOT share the
+engine: **stdin** is one JSON object with `columns` + a `tasks[]` array (each task has `id`,
+`name`, `type`, `status`, `description`, `label`, `startTime`, `tokenCount`, `tokenSamples`,
+`cwd`); **stdout** is one `{"id","content"}` JSON line per row to override (omit a task ⇒
+default row, empty `content` ⇒ hidden row, `content` rendered as-is incl. ANSI/OSC 8). It is
+a **single `jq` program** over `.tasks[]` (same hot-path budget: one external program, no
+per-row forks, numerics guarded inside jq; runs under `set -u`). Styling lives in the `def`s
+at the top (`bar`/`statuscolor`/`fmttok`); the token bar scales to the busiest visible
+subagent. Installed only with `install.sh --subagent` (merges a `subagentStatusLine` block,
+never enabled by default). **No `native/` mirror yet** (deliberate follow-up) — so it has no
+parity obligation; tests live in the subagent section of `tests/test-statusline.sh`. See
+`EXTENDING.md` and <https://code.claude.com/docs/en/statusline#subagent-status-lines>.
+
 ### Native binary mirror (`native/`)
 
 A Rust reimplementation that must stay **byte-identical** to the script's output (optional
