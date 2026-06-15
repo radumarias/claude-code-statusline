@@ -101,6 +101,15 @@ jq -c \
   | clean(.description) as $desc
   | (.status // "" | tostring) as $st
   | fmttok($tok) as $toks
+  # Clamp the name to its share of the row so the chrome (dot+bar+toks) can not
+  # overflow `columns` on a narrow panel: fixed width sans name/desc is
+  # "● "(2) + " "(1) + bar(5) + " "(1) + toks = 9 + len(toks). Truncate with an
+  # ellipsis; in the degenerate sub-1 case keep a single char so the dot+bar still
+  # read. The description budget below then derives from the (clamped) name.
+  | (($cols - 9 - ($toks|length)) as $nbud
+     | if   $nbud < 1               then $name[0:1]
+       elif ($name|length) > $nbud  then $name[0:($nbud-1)] + "…"
+       else $name end) as $name
   | (if $tokmax > 0 then ($tok * 100 / $tokmax) else 0 end) as $pct
   | (esc(statuscolor($st)) + "●" + reset) as $dot
   | (esc("97") + $name + reset) as $nm
