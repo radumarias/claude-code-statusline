@@ -450,6 +450,14 @@ if [ -r "$SUBAGENT" ]; then
   # Wider terminal with the same task: the description (truncated) IS present.
   wide="$(sub '{"columns":60,"tasks":[{"id":"n","name":"longname","description":"far too wide to fit here in this narrow box and beyond","tokenCount":1234}]}' | jq -r '.content' | strip_sgr)"
   assert_contains "wider row keeps a truncated description with ellipsis" "$wide" "…"
+
+  # A long NAME on a narrow panel must be clamped too (not just the description),
+  # so the rendered row never exceeds `columns`.
+  longname="$(sub '{"columns":20,"tasks":[{"id":"n","name":"very-long-task-name","tokenCount":1234}]}' | jq -r '.content' | strip_sgr)"
+  # Count display chars (codepoints), not bytes — the row contains multibyte
+  # glyphs (●/█/…), so measure under a UTF-8 locale via `wc -m`.
+  longname_w="$(printf '%s' "$longname" | LC_ALL=C.UTF-8 wc -m | tr -d ' ')"
+  assert_true "long name clamped so the row fits columns" bash -c '[ "$1" -le 20 ]' _ "$longname_w"
 else
   _bad "subagent-statusline-command.sh present"; printf '         %s not found\n' "$SUBAGENT"
 fi
