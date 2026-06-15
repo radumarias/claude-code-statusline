@@ -5,6 +5,13 @@ whose stdout is shown in the bottom bar. Your job when a user opens this repo is
 them **install**, **customize**, or **extend** it. Keep edits faithful to the existing
 style and the performance constraints below.
 
+## Before opening or updating a PR: self-review
+
+After implementing any feature or fix, run a `/code-review` on the diff and address its
+findings **before** opening or updating the PR. Catch issues in the implementing session
+rather than leaving them for a post-PR review. Re-run `./run-tests.sh` after applying any
+fixes from the review.
+
 ## The one file that matters
 
 `statusline-command.sh` — reads a JSON envelope from **stdin** and prints one line.
