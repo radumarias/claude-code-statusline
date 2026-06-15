@@ -60,9 +60,11 @@ jq -c \
   def reset: esc("0");
   # jq returns null for `"x" * 0`; guard so a 0-length run is "" not null.
   def rep($s; $n): if $n <= 0 then "" else $s * $n end;
-  # Coerce a maybe-missing/maybe-non-number field to a number (mirrors the bash
-  # line guarding every numeric with a regex before arithmetic).
-  def num($v): if ($v|type) == "number" then $v else 0 end;
+  # Coerce a maybe-missing/maybe-non-number field to a non-negative number
+  # (mirrors the bash line guarding every numeric with a regex before
+  # arithmetic). Negatives are clamped to 0 so a bogus count can not render as
+  # "-5000" or skew the busiest-subagent scaling.
+  def num($v): if ($v|type) == "number" and $v >= 0 then $v else 0 end;
   # Collapse newlines/tabs so a multi-line name/description can not break the
   # one-row-per-line stdout contract.
   def clean($v): ($v // "" | tostring | gsub("[\n\r\t]"; " "));
@@ -91,7 +93,9 @@ jq -c \
     | esc("38;5;" + ($grad[$gi]|tostring)) + rep("█"; $f)
       + esc("32") + rep("░"; ($barw - $f)) + reset;
 
-  (.columns // 80) as $cols
+  # Guard .columns too: a non-number (or missing) falls back to 80 rather than
+  # erroring out the whole program (which would drop every row override).
+  (if (.columns|type) == "number" then .columns else 80 end) as $cols
   | ([.tasks[]? | num(.tokenCount)] | max // 0) as $tokmax
   | .tasks[]?
   # No id ⇒ we can not address the row, so leave it at its default rendering.

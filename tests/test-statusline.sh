@@ -440,6 +440,16 @@ if [ -r "$SUBAGENT" ]; then
   assert_eq "non-numeric tokenCount yields a row (token 0)" "z" "$(printf '%s\n' "$bad_tok" | jq -r '.id')"
   assert_contains "non-numeric tokenCount renders as 0" "$(printf '%s\n' "$bad_tok" | jq -r '.content')" "0"
 
+  # Negative tokenCount is clamped to 0, not rendered as "-5000".
+  neg_tok="$(sub '{"tasks":[{"id":"z","name":"x","tokenCount":-5000}]}' | jq -r '.content' | strip_sgr)"
+  assert_not_contains "negative tokenCount is not rendered literally" "$neg_tok" "-5000"
+  assert_contains "negative tokenCount clamps to 0" "$neg_tok" " 0"
+
+  # Non-numeric .columns must fall back (not error out the whole program, which
+  # would drop every override). A string columns still yields the row.
+  badcols="$(sub '{"columns":"80","tasks":[{"id":"z","name":"x","tokenCount":500,"description":"hi"}]}')"
+  assert_eq "non-numeric columns still emits the row" "z" "$(printf '%s\n' "$badcols" | jq -r '.id')"
+
   # Newlines in a name/description must not break the one-row-per-line contract.
   ml="$(printf '%s' '{"tasks":[{"id":"m","name":"a\nb","description":"c\nd"}]}' | bash "$SUBAGENT")"
   assert_eq "newlines in fields stay on a single output line" "1" "$(printf '%s\n' "$ml" | grep -c .)"
