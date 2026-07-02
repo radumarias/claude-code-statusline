@@ -4,6 +4,8 @@ A compact, single-line [Claude Code](https://code.claude.com) status line that s
 model + effort, the current folder, **context** and **5-hour** usage as colored
 gradient bars, the weekly quota, elapsed time, and session cost.
 
+An interesting [article](https://dev.to/xorio42/from-a-bash-status-line-to-a-rust-binary-that-spawns-in-034-ms-and-why-99-of-it-didnt-matter-5eb1) on how the optimizations was made.
+
 ![Status line demo](assets/screenshot.png)
 
 ```
