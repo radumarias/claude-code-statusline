@@ -89,8 +89,9 @@ A multi-agent brainstorm vetted ~22 candidate optimizations against the ~0.4 ms 
 **rejected** — don't re-propose without new evidence:
 - **Daemon/socket front-end or native session cache** — *net regression* (+0.5…+2.3 ms):
   Claude Code still forks a client each call, and a warm cache round-trip ≈ the 6 µs render
-  it would replace. (A `SessionStart` `cat ~/.claude/claude-statusline >/dev/null` page-cache
-  prewarm for the cold first call is the only legitimate keep-resident lever.)
+  it would replace. (A `SessionStart` page-cache prewarm hook was also measured and
+  **rejected**: the cold-start delta it would save is ~0.3–1.7 ms **once per boot**, while
+  the hook itself costs ~2–5 ms on *every* session start — net negative. Don't implement it.)
 - **`target-cpu=native` / PGO / `build-std`** — recompile only the 6 µs logic (can't touch
   glibc's prebuilt IFUNC resolvers); PGO breaks the one-command offline build; `build-std`
   is nightly (breaks stable-Rust). Keep them out of the default build.
@@ -102,6 +103,19 @@ A multi-agent brainstorm vetted ~22 candidate optimizations against the ~0.4 ms 
   round-half-to-even). The in-process logic is not worth optimizing.
 - **Strip `.eh_frame` / `-z norelro` / self-provided `mem*`** — demand-paged dead bytes or
   sub-µs; some flags break under rust-lld. No runtime payoff; subsumed by musl.
+- **Parent-side spawn cost — investigated and CLOSED (2026-06).** What the *parent*
+  (Claude Code) pays per statusline spawn is set by its runtime's spawn mechanism, not by
+  anything in this repo: `fork()` scales with parent RSS, `posix_spawn` is flat (figures
+  and the measuring harness: README "What the parent pays" +
+  `native/bench-parent/spawn-ladder.c`). An in-vivo probe confirmed the native (Bun)
+  Claude Code uses the **flat posix_spawn path**, refreshing once per `refreshInterval` +
+  once per state change — so the benched ~0.4 ms IS the production cost on native installs;
+  the fork tax exists only under Node/npm-installed Claude Code and is fixable only by
+  migrating that install. **The latency program is closed; don't re-open without a Claude
+  Code runtime change.** Re-check method: sample a live claude PID's `/proc/<pid>/stat`
+  `cminflt`+`stime` at 0.5 s for ~3 min; statusline reaps show as `cminflt` jumps
+  (~185/refresh); `fork()` would add a ~1-tick `stime` burst at those moments (none was
+  observed on 322 MB and 483 MB sessions).
 
 ## Install it for the user
 

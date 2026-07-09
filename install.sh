@@ -123,3 +123,13 @@ fi
 echo "✓ done — Claude Code will use: $command_str"
 echo "  Layout template written to settings.json env.CLAUDE_STATUSLINE_TEMPLATE (edit it, or ask Claude — see TEMPLATES.md)."
 echo "  Restart Claude Code (or just interact) to see it."
+
+# Informational only (never blocks). Figures measured by
+# native/bench-parent/spawn-ladder.c — see README "What the parent pays".
+claude_bin="$(command -v claude 2>/dev/null || true)"
+if [ -n "$claude_bin" ] && head -c 100 "$claude_bin" 2>/dev/null | grep -q '^#!.*node'; then
+  echo "  Note: your Claude Code appears to run under Node (npm install). Node spawns each"
+  echo "  status-line refresh via fork(), whose cost scales with session memory (~10 ms/call"
+  echo "  at 450 MB). The native installer uses posix_spawn (flat ~0.4 ms) — migrating it"
+  echo "  saves more than any statusline tweak: https://code.claude.com/docs/en/setup"
+fi
