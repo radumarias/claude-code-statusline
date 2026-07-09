@@ -81,6 +81,26 @@ A format (`{json.path:myfmt}`) is a small arm in the format dispatch; it must ex
 Then add a case to `native/tests/template_battery.rs` and `parity-check.sh`'s `checkt`
 list, and run `./run-tests.sh`. Keep `DEFAULT_TEMPLATE` byte-identical in both files.
 
+## The subagent status line
+
+`subagent-statusline-command.sh` is a **separate** script for the agent panel (the rows
+Claude Code shows for background subagents). Its contracts differ from the main line, so it
+does not share the engine:
+
+- **stdin** is a single JSON object with `columns` (row width) and a `tasks` array (each
+  task: `id`, `name`, `type`, `status`, `description`, `label`, `startTime`, `tokenCount`,
+  `tokenSamples`, `cwd`).
+- **stdout** is one `{"id","content"}` JSON line per row to override — omit a task ⇒ keep
+  its default row, empty `content` ⇒ hide the row, `content` is rendered as-is (ANSI/OSC 8).
+
+It's a **single `jq` program** over `.tasks[]` (same hot-path budget as the main line: one
+external program, no per-row forks, every numeric guarded inside jq). To tweak its styling,
+edit the `def`s at the top — `bar` (gradient/width, mirrors the main line's `render_bar`),
+`statuscolor` (status → dot color), `fmttok` (compact token count). The token bar is scaled
+relative to the busiest visible subagent. There is **no native mirror** for this line yet
+(tracked as a follow-up), so changes here don't need a `native/` counterpart — but do add a
+case to the subagent section of `tests/test-statusline.sh`.
+
 ## Rules of thumb
 
 - **Keep `jq` array and `read` list in lockstep** (same count, same order) — for the
