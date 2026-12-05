@@ -336,6 +336,18 @@ assert_eq "tpl no jq injection" "LEAK=" "$(HOME=secret render_tpl_plain 'LEAK={j
 cd_now="$(printf '%(%s)T' -1)"
 assert_contains "tpl countdown non-zero" "$(render_tpl '{json.r.resets_at:countdown}' '{"r":{"resets_at":'"$((cd_now+5400))"'}}')" $'↻'
 assert_eq "tpl countdown at-now suppressed" "[]" "$(render_tpl_plain '[{json.r.resets_at:countdown}]' '{"r":{"resets_at":'"$cd_now"'}}')"
+# :cache on prompt_cache.expires_at: green minutes while warm, yellow seconds in
+# the last minute, red "cold" once passed; null/absent → empty (group drops label).
+# Warm/yellow values are clock-relative, so pin color + FORMAT, not the digits.
+pc_env() { printf '{"prompt_cache":{"warm":true,"ttl":"5m","expires_at":%s}}' "$1"; }
+assert_match "tpl cache warm → green minutes" "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now+270))")")" $'^\033\\[92m[0-9]+m\033\\[0m$'
+assert_match "tpl cache last minute → yellow seconds" "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now+40))")")" $'^\033\\[93m[0-9]+s\033\\[0m$'
+assert_eq "tpl cache at-now → cold" $'\033[91mcold\033[0m' "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$cd_now")")"
+assert_eq "tpl cache past → cold" $'\033[91mcold\033[0m' "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now-100))")")"
+assert_eq "tpl cache null → empty" "[]" "$(render_tpl_plain '[{json.prompt_cache.expires_at:cache}]' "$(pc_env null)")"
+assert_eq "tpl cache absent → empty" "[]" "$(render_tpl_plain '[{json.prompt_cache.expires_at:cache}]' '{}')"
+assert_eq "tpl cache group shows label when cold" "A cache cold B" "$(render_tpl_plain 'A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B' "$(pc_env "$((cd_now-5))")")"
+assert_eq "tpl cache group hidden when null" "A B" "$(render_tpl_plain 'A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B' "$(pc_env null)")"
 # Malformed templates must not error under set -u (exit 0, output is best-effort).
 assert_true "tpl unterminated brace no error" bash -c 'printf "%s" "{}" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="{json.model" bash "'"$SCRIPT"'"'
 assert_true "tpl unknown color no error" bash -c 'printf "%s" "{}" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="{octarine}x{reset}" bash "'"$SCRIPT"'"'

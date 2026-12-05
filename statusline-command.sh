@@ -262,6 +262,16 @@ _fmt_field() {
     dur-secs) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _ds; fmt_dur_secs _ds "$((${v%.*}/1000))"; [ -n "$_ds" ] && __o="${C}${_ds}${R}"; fi;;
     usd) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _rc; _round2 _rc "$v"; __o="${Y}\$${_rc}${R}"; fi;;
     countdown) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && [ "$((${v%.*}-now))" -gt 0 ]; then local _cd; fmt_dur _cd "$((${v%.*}-now))"; [ -n "$_cd" ] && __o=" ${D}↻${R}${W}${_cd}${R}"; fi;;
+    # Prompt-cache expiry (prompt_cache.expires_at, epoch s): time left while
+    # warm (green; yellow in the last minute), red "cold" once it has passed.
+    cache)
+      if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then
+        local _cl=$((${v%.*}-now)) _ct
+        if [ "$_cl" -gt 0 ]; then
+          fmt_dur _ct "$_cl"
+          if [ "$_cl" -ge 60 ]; then __o="${G}${_ct}${R}"; else __o="${Y}${_ct}${R}"; fi
+        else __o=$'\033[91mcold'"$R"; fi
+      fi;;
     *) __o="$v";;
   esac
 }

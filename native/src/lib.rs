@@ -710,6 +710,21 @@ fn fmt_value(root: &J, path: &[String], fmt: Option<&str>, now: i64) -> String {
                 String::new()
             }
         }
+        // Prompt-cache expiry (prompt_cache.expires_at, epoch s): time left while
+        // warm (green; yellow in the last minute), red "cold" once it has passed.
+        "cache" => {
+            if numeric {
+                let left = int_part(&text) - now;
+                if left > 0 {
+                    let c = if left >= 60 { GRN } else { YEL };
+                    format!("{c}{}{R}", fmt_dur(left))
+                } else {
+                    format!("{RED}cold{R}")
+                }
+            } else {
+                String::new()
+            }
+        }
         // "text" and any unknown format → the raw canonical text.
         _ => text,
     }
