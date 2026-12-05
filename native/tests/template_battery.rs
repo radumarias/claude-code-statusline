@@ -180,15 +180,19 @@ fn custom_templates() {
     assert_eq!(eng(&cd_now, "[{json.r.resets_at:countdown}]"), "[]");
 
     // :cache — prompt_cache.expires_at: time left green (>=60s), yellow in the
-    // last minute, red "cold" at/after expiry; absent/null/non-numeric → empty.
+    // last minute, red "cold" in the final second (expires_at is rounded up) and
+    // after expiry; absent/null/non-numeric → empty.
     let pc = |at: String| format!(r#"{{"prompt_cache":{{"warm":true,"ttl":"5m","expires_at":{at}}}}}"#);
     let cache = "{json.prompt_cache.expires_at:cache}";
     assert_eq!(eng(&pc((NOW + 3600).to_string()), cache), "\x1b[92m1h0m\x1b[0m");
     assert_eq!(eng(&pc((NOW + 240).to_string()), cache), "\x1b[92m4m\x1b[0m");
     assert_eq!(eng(&pc((NOW + 60).to_string()), cache), "\x1b[92m1m\x1b[0m");
     assert_eq!(eng(&pc((NOW + 59).to_string()), cache), "\x1b[93m59s\x1b[0m");
-    assert_eq!(eng(&pc((NOW + 1).to_string()), cache), "\x1b[93m1s\x1b[0m");
+    assert_eq!(eng(&pc((NOW + 2).to_string()), cache), "\x1b[93m2s\x1b[0m");
+    assert_eq!(eng(&pc((NOW + 1).to_string()), cache), "\x1b[91mcold\x1b[0m");
     assert_eq!(eng(&pc(NOW.to_string()), cache), "\x1b[91mcold\x1b[0m");
+    // A leading-zero numeric string is decimal (bash must not read it as octal).
+    assert_eq!(eng(&pc(r#""08""#.into()), cache), "\x1b[91mcold\x1b[0m");
     assert_eq!(eng(&pc((NOW - 100).to_string()), cache), "\x1b[91mcold\x1b[0m");
     assert_eq!(eng(&pc(format!("{}.7", NOW + 240)), cache), "\x1b[92m4m\x1b[0m");
     assert_eq!(eng(&pc("null".into()), &format!("[{cache}]")), "[]");

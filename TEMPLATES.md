@@ -70,7 +70,7 @@ green/yellow/red threshold).
 | `dur` | milliseconds | elapsed time `4d3h`/`5h12m`/`30m`/`45s`, cyan |
 | `dur-secs` | milliseconds | like `dur`, but keeps seconds at the minute scale (`18m35s` where `dur` gives `18m`), cyan |
 | `countdown` | a unix timestamp | ` ↻4d3h` until that time, or empty if past |
-| `cache` | `prompt_cache.expires_at` | time until the prompt cache goes cold: `4m` green, `45s` yellow in the last minute, `cold` red once past; null/absent → empty |
+| `cache` | `prompt_cache.expires_at` | time until the prompt cache goes cold: `4m` green, `45s` yellow in the last minute, `cold` red once past (the final second already reads `cold`, since `expires_at` is rounded up); null/absent → empty |
 | `usd` | a number | `$N.NN`, yellow |
 | `short` | `model.display_name` | `Opus`/`Sonnet`/`Haiku`/first word/`?` |
 | `familyver` | `model.display_name` | family + version (`Opus-4.8`); no version → family alone (depends on `display_name` carrying the version) |
@@ -138,7 +138,9 @@ first API response): `expires_at` (epoch seconds; `null` when the last response 
 cache tokens) pairs with the `:cache` format. Also `ttl` (`"5m"`/`"1h"`), `hit_ratio`,
 `misses`, `last_miss_at` — plain `{json.prompt_cache.<field>}`. Claude Code re-runs the
 status line when a warm cache reaches `expires_at`, so the switch to `cold` shows up
-even while idle.
+even while idle (with the bash script, a `CLAUDE_STATUSLINE_THROTTLE` raised well above
+its default can hold the last countdown until the next refresh). While `expires_at` is
+null, the segment renders nothing rather than `cold`.
 
 ## Examples
 
@@ -157,8 +159,9 @@ Show lines changed and the current git worktree path (when present):
 (`workspace.git_worktree` is the repo's worktree path, not the branch name — see
 the [available data](https://code.claude.com/docs/en/statusline#available-data).)
 
-Prompt-cache expiry with its TTL, hidden until the first API response
-(`cache 1h 52m` → `cache 1h 45s` → `cache 1h cold`):
+Prompt-cache expiry with its TTL (`cache 1h 52m` → `cache 1h 45s` → `cache 1h cold`),
+hidden until the first API response and whenever `expires_at` is null (the last
+response had no cache tokens):
 
 ```
 {?json.prompt_cache.expires_at} {bright_white}cache{reset} {grey}{json.prompt_cache.ttl}{reset} {json.prompt_cache.expires_at:cache}{/}

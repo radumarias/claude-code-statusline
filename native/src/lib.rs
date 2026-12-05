@@ -712,10 +712,13 @@ fn fmt_value(root: &J, path: &[String], fmt: Option<&str>, now: i64) -> String {
         }
         // Prompt-cache expiry (prompt_cache.expires_at, epoch s): time left while
         // warm (green; yellow in the last minute), red "cold" once it has passed.
+        // The final second already reads "cold": Claude Code rounds expires_at UP
+        // to the whole second, so with 1s left it may already report warm:false
+        // (and then won't re-run the status line at expiry to correct a "1s").
         "cache" => {
             if numeric {
                 let left = int_part(&text) - now;
-                if left > 0 {
+                if left > 1 {
                     let c = if left >= 60 { GRN } else { YEL };
                     format!("{c}{}{R}", fmt_dur(left))
                 } else {

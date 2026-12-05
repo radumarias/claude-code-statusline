@@ -75,6 +75,7 @@ ENV=$(jq -nc '{
   prompt_cache:{warm:true, ttl:"1h", expires_at:9999999999, hit_ratio:0.91, last_miss_at:null},
   version:"2.1.160", session_id:"abc-123", session_name:"my session",
   num_int:42, num_float:42.9, num_neg:-7, num_exp:5e1, num_zero:0, num_big:1234567890123,
+  num_negfrac:-0.5, str_lead0:"08", str_lead0neg:"-09.5",
   flag_true:true, flag_false:false, val_null:null, arr:[1,2,3], obj:{a:1},
   str_empty:"", str_uni:"café 中文 🎉", str_path:"/x/y/zed", str_spaces:"a   b"
 }')
@@ -86,6 +87,7 @@ FIELDS=( model.display_name effort.level workspace.current_dir cwd \
   rate_limits.five_hour.resets_at rate_limits.__sonnet__.used_percentage \
   prompt_cache.expires_at prompt_cache.warm prompt_cache.hit_ratio prompt_cache.last_miss_at \
   version session_name num_int num_float num_neg num_exp num_zero num_big \
+  num_negfrac str_lead0 str_lead0neg \
   flag_true flag_false val_null arr obj str_empty str_uni str_path str_spaces nope.missing )
 FORMATS=( text bar pct pct-plain dur countdown cache usd short basename folder effort )
 for fld in "${FIELDS[@]}"; do
