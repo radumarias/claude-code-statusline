@@ -138,9 +138,10 @@ first API response): `expires_at` (epoch seconds; `null` when the last response 
 cache tokens) pairs with the `:cache` format. Also `ttl` (`"5m"`/`"1h"`), `hit_ratio`,
 `misses`, `last_miss_at` — plain `{json.prompt_cache.<field>}`. Claude Code re-runs the
 status line when a warm cache reaches `expires_at`, so the switch to `cold` shows up
-even while idle (with the bash script, a `CLAUDE_STATUSLINE_THROTTLE` raised well above
-its default can hold the last countdown until the next refresh). While `expires_at` is
-null, the segment renders nothing rather than `cold`.
+even while idle. (With the bash script, the throttle can occasionally reprint the last
+countdown right at expiry and leave it until the next refresh, more often the higher
+`CLAUDE_STATUSLINE_THROTTLE` is; the native binary has no throttle.) While `expires_at`
+is null, the segment renders nothing rather than `cold`.
 
 ## Examples
 
