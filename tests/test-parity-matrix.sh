@@ -89,7 +89,7 @@ FIELDS=( model.display_name effort.level workspace.current_dir cwd \
   version session_name num_int num_float num_neg num_exp num_zero num_big \
   num_negfrac str_lead0 str_lead0neg \
   flag_true flag_false val_null arr obj str_empty str_uni str_path str_spaces nope.missing )
-FORMATS=( text bar pct pct-plain dur countdown cache usd short basename folder effort )
+FORMATS=( text bar pct pct-plain dur dur-secs ctxsize countdown cache usd short basename folder effort )
 for fld in "${FIELDS[@]}"; do
   for fmt in "${FORMATS[@]}"; do
     cmp_case "fld:${fld}:${fmt}" "[{json.${fld}:${fmt}}]"

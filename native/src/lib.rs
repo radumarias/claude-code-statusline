@@ -546,8 +546,7 @@ fn node_text(n: &J) -> String {
     }
 }
 
-// Render one `{json.path:fmt}` to its string (empty if absent/not applicable).
-// Does the canonical text look numeric to bash's `[[ =~ ^-?[0-9]+(\.[0-9]+)?$ ]]`?
+// Does the canonical text look numeric to bash's `[[ =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]`?
 fn is_numeric_text(s: &str) -> bool {
     let b = s.as_bytes();
     let mut i = 0;
