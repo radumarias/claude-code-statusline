@@ -140,8 +140,7 @@ cache tokens) pairs with the `:cache` format. Also `ttl` (`"5m"`/`"1h"`), `hit_r
 status line when a warm cache reaches `expires_at`, so the switch to `cold` shows up
 even while idle. (With the bash script, the throttle can occasionally reprint the last
 countdown right at expiry and leave it until the next refresh, more often the higher
-`CLAUDE_STATUSLINE_THROTTLE` is; the native binary has no throttle.) While `expires_at`
-is null, the segment renders nothing rather than `cold`.
+`CLAUDE_STATUSLINE_THROTTLE` is; the native binary has no throttle.)
 
 ## Examples
 

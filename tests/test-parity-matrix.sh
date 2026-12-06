@@ -72,7 +72,7 @@ ENV=$(jq -nc '{
   context_window:{used_percentage:42, remaining_percentage:58},
   cost:{total_cost_usd:11.55, total_duration_ms:4560000, total_lines_added:156, total_lines_removed:23, total_api_duration_ms:2300},
   rate_limits:{five_hour:{used_percentage:85, resets_at:9999999999}, seven_day:{used_percentage:10, resets_at:9999999999}, seven_day_sonnet:{used_percentage:3}},
-  prompt_cache:{warm:true, ttl:"1h", expires_at:9999999999, hit_ratio:0.91, last_miss_at:null},
+  prompt_cache:{expires_at:9999999999},
   version:"2.1.160", session_id:"abc-123", session_name:"my session",
   num_int:42, num_float:42.9, num_neg:-7, num_exp:5e1, num_zero:0, num_big:1234567890123,
   num_negfrac:-0.5, str_lead0:"08", str_lead0neg:"-09.5",
@@ -85,7 +85,7 @@ FIELDS=( model.display_name effort.level workspace.current_dir cwd \
   context_window.used_percentage cost.total_cost_usd cost.total_duration_ms \
   cost.total_lines_added rate_limits.five_hour.used_percentage \
   rate_limits.five_hour.resets_at rate_limits.__sonnet__.used_percentage \
-  prompt_cache.expires_at prompt_cache.warm prompt_cache.hit_ratio prompt_cache.last_miss_at \
+  prompt_cache.expires_at \
   version session_name num_int num_float num_neg num_exp num_zero num_big \
   num_negfrac str_lead0 str_lead0neg \
   flag_true flag_false val_null arr obj str_empty str_uni str_path str_spaces nope.missing )

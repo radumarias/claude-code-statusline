@@ -579,7 +579,8 @@ fn is_numeric_text(s: &str) -> bool {
     i == b.len()
 }
 
-// Integer part of numeric text, mirroring bash `${v%.*}` (truncate toward zero).
+// Integer part of numeric text, truncated toward zero — mirrors `_n` in bash
+// `_fmt_field` (base-10, so a leading zero isn't octal; "-0.5" → 0).
 fn int_part(s: &str) -> i64 {
     s.split('.').next().unwrap_or("").parse::<i64>().unwrap_or(0)
 }
@@ -710,11 +711,8 @@ fn fmt_value(root: &J, path: &[String], fmt: Option<&str>, now: i64) -> String {
                 String::new()
             }
         }
-        // Prompt-cache expiry (prompt_cache.expires_at, epoch s): time left while
-        // warm (green; yellow in the last minute), red "cold" once it has passed.
-        // The final second already reads "cold": Claude Code rounds expires_at UP
-        // to the whole second, so with 1s left it may already report warm:false
-        // (and then won't re-run the status line at expiry to correct a "1s").
+        // prompt_cache.expires_at → time left (green; yellow <60s), red "cold" once
+        // ≤1s is left (Claude Code rounds expires_at up, so the last second may be cold).
         "cache" => {
             if numeric {
                 let left = int_part(&text) - now;

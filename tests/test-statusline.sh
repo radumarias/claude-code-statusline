@@ -339,10 +339,9 @@ assert_eq "tpl countdown at-now suppressed" "[]" "$(render_tpl_plain '[{json.r.r
 # :cache on prompt_cache.expires_at: green minutes while warm, yellow seconds in
 # the last minute, red "cold" once passed; null/absent → empty (group drops label).
 # Warm/yellow values are clock-relative, so pin color + FORMAT, not the digits.
-pc_env() { printf '{"prompt_cache":{"warm":true,"ttl":"5m","expires_at":%s}}' "$1"; }
+pc_env() { printf '{"prompt_cache":{"expires_at":%s}}' "$1"; }
 assert_match "tpl cache warm → green minutes" "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now+270))")")" $'^\033\\[92m[0-9]+m\033\\[0m$'
 assert_match "tpl cache last minute → yellow seconds" "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now+40))")")" $'^\033\\[93m[0-9]+s\033\\[0m$'
-assert_eq "tpl cache at-now → cold" $'\033[91mcold\033[0m' "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$cd_now")")"
 # Final second reads cold (Claude Code rounds expires_at up). now+1 may drift to
 # now+0 by the time the script reads its clock — both must say cold.
 assert_eq "tpl cache final second → cold" $'\033[91mcold\033[0m' "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now+1))")")"

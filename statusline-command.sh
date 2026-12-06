@@ -266,17 +266,14 @@ _fmt_field() {
     dur-secs) if [ -n "$_n" ]; then local _ds; fmt_dur_secs _ds "$((_n/1000))"; [ -n "$_ds" ] && __o="${C}${_ds}${R}"; fi;;
     usd) if [ -n "$_n" ]; then local _rc; _round2 _rc "$v"; __o="${Y}\$${_rc}${R}"; fi;;
     countdown) if [ -n "$_n" ] && [ "$((_n-now))" -gt 0 ]; then local _cd; fmt_dur _cd "$((_n-now))"; [ -n "$_cd" ] && __o=" ${D}↻${R}${W}${_cd}${R}"; fi;;
-    # Prompt-cache expiry (prompt_cache.expires_at, epoch s): time left while
-    # warm (green; yellow in the last minute), red "cold" once it has passed.
-    # The final second already reads "cold": Claude Code rounds expires_at UP
-    # to the whole second, so with 1s left it may already report warm:false
-    # (and then won't re-run the status line at expiry to correct a "1s").
+    # prompt_cache.expires_at → time left (green; yellow <60s), red "cold" once
+    # ≤1s is left (Claude Code rounds expires_at up, so the last second may be cold).
     cache)
       if [ -n "$_n" ]; then
-        local _cl=$((_n-now)) _ct
+        local _cl=$((_n-now)) _ct _cc="$Y"
         if [ "$_cl" -gt 1 ]; then
-          fmt_dur _ct "$_cl"
-          if [ "$_cl" -ge 60 ]; then __o="${G}${_ct}${R}"; else __o="${Y}${_ct}${R}"; fi
+          fmt_dur _ct "$_cl"; [ "$_cl" -ge 60 ] && _cc="$G"
+          __o="${_cc}${_ct}${R}"
         else __o=$'\033[91mcold'"$R"; fi
       fi;;
     *) __o="$v";;
@@ -569,7 +566,7 @@ fi
 # bash's printf handles floats, so no `awk` fork. Guard on a numeric
 # value so a malformed cost yields an empty segment, not a printf error.
 cost_str=""
-[[ "$cost_usd" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && { _cs=""; _round2 _cs "$cost_usd"; cost_str="\$${_cs}"; }
+[[ "$cost_usd" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && { _round2 cost_str "$cost_usd"; cost_str="\$${cost_str}"; }
 
 duration_str=""
 [[ "$duration_ms" =~ ^[0-9]+$ ]] && fmt_dur duration_str "$(( duration_ms / 1000 ))"
