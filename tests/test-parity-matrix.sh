@@ -44,7 +44,7 @@ cmp_case() { # <name> <template> [envelope]
   local name="$1" tpl="$2" env="${3:-$ENV}" a b ac bc ae be
   a=$(printf '%s' "$env" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="$tpl" bash "$SH" 2>"$AE"); ac=$?
   b=$(printf '%s' "$env" | CLAUDE_STATUSLINE_TEMPLATE="$tpl" "$BIN" 2>"$BE"); bc=$?
-  if [ "$a" != "$b" ] && [[ "$tpl" == *countdown* ]]; then
+  if [ "$a" != "$b" ] && [[ "$tpl" == *countdown* || "$tpl" == *:cache* ]]; then
     a=$(printf '%s' "$env" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="$tpl" bash "$SH" 2>"$AE"); ac=$?
     b=$(printf '%s' "$env" | CLAUDE_STATUSLINE_TEMPLATE="$tpl" "$BIN" 2>"$BE"); bc=$?
   fi
@@ -74,6 +74,7 @@ ENV=$(jq -nc '{
   rate_limits:{five_hour:{used_percentage:85, resets_at:9999999999}, seven_day:{used_percentage:10, resets_at:9999999999}, seven_day_sonnet:{used_percentage:3}},
   version:"2.1.160", session_id:"abc-123", session_name:"my session",
   num_int:42, num_float:42.9, num_neg:-7, num_exp:5e1, num_zero:0, num_big:1234567890123,
+  num_negfrac:-0.5, str_lead0:"08", str_lead0neg:"-09.5",
   flag_true:true, flag_false:false, val_null:null, arr:[1,2,3], obj:{a:1},
   str_empty:"", str_uni:"café 中文 🎉", str_path:"/x/y/zed", str_spaces:"a   b"
 }')
@@ -84,8 +85,9 @@ FIELDS=( model.display_name effort.level workspace.current_dir cwd \
   cost.total_lines_added rate_limits.five_hour.used_percentage \
   rate_limits.five_hour.resets_at rate_limits.__sonnet__.used_percentage \
   version session_name num_int num_float num_neg num_exp num_zero num_big \
+  num_negfrac str_lead0 str_lead0neg \
   flag_true flag_false val_null arr obj str_empty str_uni str_path str_spaces nope.missing )
-FORMATS=( text bar pct pct-plain dur countdown usd short basename folder effort )
+FORMATS=( text bar pct pct-plain dur dur-secs ctxsize countdown cache usd short basename folder effort )
 for fld in "${FIELDS[@]}"; do
   for fmt in "${FORMATS[@]}"; do
     cmp_case "fld:${fld}:${fmt}" "[{json.${fld}:${fmt}}]"

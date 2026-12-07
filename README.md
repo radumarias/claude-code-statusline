@@ -453,6 +453,7 @@ With a custom template (**[`TEMPLATES.md`](TEMPLATES.md)**) you can show **any**
 documented field via `{json.<path>}` — e.g. `cost.total_lines_added`,
 `workspace.repo.name`, `pr.number`, `session_name`, `version`. See the full list
 in the [Claude Code docs](https://code.claude.com/docs/en/statusline#available-data).
+For prompt-cache expiry, use `{json.prompt_cache.expires_at:cache}` (see `TEMPLATES.md`).
 
 ## License
 

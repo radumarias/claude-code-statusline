@@ -19,6 +19,11 @@
 # Exit: 0 iff every executed (non-skipped) step passed.
 set -u
 
+# Hermetic run: a CLAUDE_STATUSLINE_* value inherited from the caller (e.g. a
+# custom template from settings.json `env` when run inside Claude Code) would
+# change what the default-layout tests render. Tests set what they need.
+unset CLAUDE_STATUSLINE_TEMPLATE CLAUDE_STATUSLINE_THROTTLE CLAUDE_STATUSLINE_CTX_MAX
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASH_ONLY=0
 [ "${1:-}" = "--bash-only" ] && BASH_ONLY=1

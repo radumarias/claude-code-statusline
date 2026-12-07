@@ -228,12 +228,17 @@ _sep_glyph() {
 _fmt_field() {
   local -n __o="$1"; local p="$2" f="$3"; __o=""
   # An empty path (e.g. `{json.}`) is not a valid assoc-array subscript under
-  # set -u; treat it as absent (empty), matching Rust's empty resolve.
+  # set -u; treat it as absent (empty), matching Rust's empty resolve — so the
+  # formats with an absent-value fallback (folder, ctxsize) still apply it.
   if [ -z "$p" ]; then
     if [ "$f" = folder ]; then local _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}"; fi
+    [ "$f" = ctxsize ] && __o="200k"
     return
   fi
-  local v="${_FV[$p]:-}"
+  local v="${_FV[$p]:-}" _n=""
+  # Numeric → base-10 int truncated toward zero like Rust's int_part; "" if not.
+  # `10#` so "08" isn't read as octal (that error would abort the whole render).
+  [[ "$v" =~ ^(-?)([0-9]{1,15})(\.[0-9]+)?$ ]] && _n=$(( ${BASH_REMATCH[1]}10#${BASH_REMATCH[2]} ))
   case "$f" in
     short) _model_short __o "$v";;
     familyver)
@@ -247,21 +252,30 @@ _fmt_field() {
       done
       [ -n "$_fver" ] && __o="${_fm}-${_fver}" || __o="$_fm";;
     ctxsize)
-      if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then
-        local _cs="${v%.*}"
-        if [ "$_cs" -ge 1000000 ]; then __o="1m"; else __o="$((_cs/1000))k"; fi
+      if [ -n "$_n" ]; then
+        if [ "$_n" -ge 1000000 ]; then __o="1m"; else __o="$((_n/1000))k"; fi
       else __o="200k"; fi;;
     basename) __o="${v##*/}";;
     folder) local _dd="$v"; [ -z "$_dd" ] && _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}";;
     effort)
       if [ -n "$v" ]; then local _ec; _effort_color _ec "$v"; __o=" ${_ec}${v}${R}"; fi;;
-    bar) [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && render_bar __o "${v%.*}";;
-    pct) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _pc; pct_color _pc "${v%.*}"; __o="${_pc}${v%.*}%${R}"; fi;;
-    pct-plain) [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && __o="${v%.*}%";;
-    dur) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _du; fmt_dur _du "$((${v%.*}/1000))"; [ -n "$_du" ] && __o="${C}${_du}${R}"; fi;;
-    dur-secs) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _ds; fmt_dur_secs _ds "$((${v%.*}/1000))"; [ -n "$_ds" ] && __o="${C}${_ds}${R}"; fi;;
-    usd) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then local _rc; _round2 _rc "$v"; __o="${Y}\$${_rc}${R}"; fi;;
-    countdown) if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]] && [ "$((${v%.*}-now))" -gt 0 ]; then local _cd; fmt_dur _cd "$((${v%.*}-now))"; [ -n "$_cd" ] && __o=" ${D}↻${R}${W}${_cd}${R}"; fi;;
+    bar) [ -n "$_n" ] && render_bar __o "$_n";;
+    pct) if [ -n "$_n" ]; then local _pc; pct_color _pc "$_n"; __o="${_pc}${_n}%${R}"; fi;;
+    pct-plain) [ -n "$_n" ] && __o="${_n}%";;
+    dur) if [ -n "$_n" ]; then local _du; fmt_dur _du "$((_n/1000))"; [ -n "$_du" ] && __o="${C}${_du}${R}"; fi;;
+    dur-secs) if [ -n "$_n" ]; then local _ds; fmt_dur_secs _ds "$((_n/1000))"; [ -n "$_ds" ] && __o="${C}${_ds}${R}"; fi;;
+    usd) if [ -n "$_n" ]; then local _rc; _round2 _rc "$v"; __o="${Y}\$${_rc}${R}"; fi;;
+    countdown) if [ -n "$_n" ] && [ "$((_n-now))" -gt 0 ]; then local _cd; fmt_dur _cd "$((_n-now))"; [ -n "$_cd" ] && __o=" ${D}↻${R}${W}${_cd}${R}"; fi;;
+    # prompt_cache.expires_at → time left (green; yellow <60s), red "cold" once
+    # ≤1s is left (Claude Code rounds expires_at up, so the last second may be cold).
+    cache)
+      if [ -n "$_n" ]; then
+        local _cl=$((_n-now)) _ct _cc="$Y"
+        if [ "$_cl" -gt 1 ]; then
+          fmt_dur _ct "$_cl"; [ "$_cl" -ge 60 ] && _cc="$G"
+          __o="${_cc}${_ct}${R}"
+        else __o=$'\033[91mcold'"$R"; fi
+      fi;;
     *) __o="$v";;
   esac
 }
@@ -552,6 +566,7 @@ fi
 # bash's printf handles floats, so no `awk` fork. Guard on a numeric
 # value so a malformed cost yields an empty segment, not a printf error.
 cost_str=""
+# shellcheck disable=SC2154  # assigned via nameref helper
 [[ "$cost_usd" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && { _round2 _cs "$cost_usd"; cost_str="\$${_cs}"; }
 
 duration_str=""

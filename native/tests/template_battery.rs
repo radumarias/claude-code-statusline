@@ -179,6 +179,27 @@ fn custom_templates() {
     let cd_now = format!(r#"{{"r":{{"resets_at":{NOW}}}}}"#);
     assert_eq!(eng(&cd_now, "[{json.r.resets_at:countdown}]"), "[]");
 
+    // :cache — prompt_cache.expires_at: time left green (>=60s), yellow in the
+    // last minute, red "cold" in the final second (expires_at is rounded up) and
+    // after expiry; absent/null/non-numeric → empty.
+    let pc = |at: String| format!(r#"{{"prompt_cache":{{"expires_at":{at}}}}}"#);
+    let cache = "{json.prompt_cache.expires_at:cache}";
+    assert_eq!(eng(&pc((NOW + 3600).to_string()), cache), "\x1b[92m1h0m\x1b[0m");
+    assert_eq!(eng(&pc((NOW + 60).to_string()), cache), "\x1b[92m1m\x1b[0m");
+    assert_eq!(eng(&pc((NOW + 59).to_string()), cache), "\x1b[93m59s\x1b[0m");
+    assert_eq!(eng(&pc((NOW + 2).to_string()), cache), "\x1b[93m2s\x1b[0m");
+    assert_eq!(eng(&pc((NOW + 1).to_string()), cache), "\x1b[91mcold\x1b[0m");
+    // A leading-zero numeric string is decimal (bash must not read it as octal).
+    assert_eq!(eng(&pc(r#""08""#.into()), cache), "\x1b[91mcold\x1b[0m");
+    assert_eq!(eng(&pc(format!("{}.7", NOW + 240)), cache), "\x1b[92m4m\x1b[0m");
+    assert_eq!(eng(&pc("null".into()), &format!("[{cache}]")), "[]");
+    assert_eq!(eng(&pc(r#""soon""#.into()), &format!("[{cache}]")), "[]");
+    assert_eq!(eng("{}", &format!("[{cache}]")), "[]");
+    // Labeled group: label + value while expires_at is set; whole group gone when null.
+    let grp = "A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B";
+    assert_eq!(eng(&pc((NOW - 5).to_string()), grp), "A cache \x1b[91mcold\x1b[0m B");
+    assert_eq!(eng(&pc("null".into()), grp), "A B");
+
     // Containers (array/object) are empty: {json.path} text is "" and {?path} is
     // absent — byte-identical to the bash engine (jq filter emits "" for them).
     assert_eq!(eng(r#"{"x":[1,2]}"#, "[{json.x}]"), "[]");

@@ -546,8 +546,7 @@ fn node_text(n: &J) -> String {
     }
 }
 
-// Render one `{json.path:fmt}` to its string (empty if absent/not applicable).
-// Does the canonical text look numeric to bash's `[[ =~ ^-?[0-9]+(\.[0-9]+)?$ ]]`?
+// Does the canonical text look numeric to bash's `[[ =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]`?
 fn is_numeric_text(s: &str) -> bool {
     let b = s.as_bytes();
     let mut i = 0;
@@ -579,7 +578,8 @@ fn is_numeric_text(s: &str) -> bool {
     i == b.len()
 }
 
-// Integer part of numeric text, mirroring bash `${v%.*}` (truncate toward zero).
+// Integer part of numeric text, truncated toward zero — mirrors `_n` in bash
+// `_fmt_field` (base-10, so a leading zero isn't octal; "-0.5" → 0).
 fn int_part(s: &str) -> i64 {
     s.split('.').next().unwrap_or("").parse::<i64>().unwrap_or(0)
 }
@@ -705,6 +705,21 @@ fn fmt_value(root: &J, path: &[String], fmt: Option<&str>, now: i64) -> String {
                     String::new()
                 } else {
                     format!(" {D}↻{R}{W}{d}{R}")
+                }
+            } else {
+                String::new()
+            }
+        }
+        // prompt_cache.expires_at → time left (green; yellow <60s), red "cold" once
+        // ≤1s is left (Claude Code rounds expires_at up, so the last second may be cold).
+        "cache" => {
+            if numeric {
+                let left = int_part(&text) - now;
+                if left > 1 {
+                    let c = if left >= 60 { GRN } else { YEL };
+                    format!("{c}{}{R}", fmt_dur(left))
+                } else {
+                    format!("{RED}cold{R}")
                 }
             } else {
                 String::new()
@@ -1118,9 +1133,13 @@ mod tests {
         static L: OnceLock<Mutex<()>> = OnceLock::new();
         L.get_or_init(|| Mutex::new(()))
     }
+    // It also clears CLAUDE_STATUSLINE_TEMPLATE: `render` reads it, and a custom
+    // template inherited from the caller (e.g. Claude Code's settings.json `env`)
+    // would otherwise replace the default layout these tests assert.
     fn set_pwd(dir: &str) -> MutexGuard<'static, ()> {
         let g = env_lock().lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("PWD", dir);
+        std::env::remove_var("CLAUDE_STATUSLINE_TEMPLATE");
         g
     }
 

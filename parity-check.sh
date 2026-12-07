@@ -101,6 +101,15 @@ checkt "tpl-bool"      'A{?json.x.y}B{json.x.y}C{/}D' '{"x":{"y":false}}'
 checkt "tpl-bare-cond" '{?foo}FOUND{/}' '{"foo":"bar"}'
 checkt "tpl-nl-value"  'A={json.a} B={json.b}' '{"a":"foo\nbar","b":"X"}'
 checkt "tpl-cd-now"    '[{json.r.resets_at:countdown}]' '{"r":{"resets_at":'"$now"'}}'
+# :cache (prompt_cache.expires_at). Warm value sits mid-minute (against a FRESH
+# clock read, not the `$now` taken before the ~50 cases above) so a clock tick
+# between the two spawns can't flip the minute; seconds-scale is covered by the
+# fixed-`now` battery in native/tests/template_battery.rs.
+checkt "tpl-cache-warm" 'c={json.prompt_cache.expires_at:cache}' '{"prompt_cache":{"expires_at":'"$(( $(date +%s) + 3030 ))"'}}'
+checkt "tpl-cache-cold" 'c={json.prompt_cache.expires_at:cache}' '{"prompt_cache":{"expires_at":'"$((now-100))"'}}'
+checkt "tpl-cache-null" 'A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B' '{"prompt_cache":{"expires_at":null}}'
+# An empty path is absent, so ctxsize still falls back to 200k in both engines.
+checkt "tpl-empty-ctxsize" '[{json.:ctxsize}]' '{}'
 checkt "tpl-inject"    'LEAK={json.nonexist // $ENV.HOME) | (.}' '{}'
 # Containers (array/object) are empty in BOTH engines: {?path} false, text empty.
 checkt "tpl-arr-text"  '[{json.x}]' '{"x":[1,2]}'
