@@ -228,9 +228,11 @@ _sep_glyph() {
 _fmt_field() {
   local -n __o="$1"; local p="$2" f="$3"; __o=""
   # An empty path (e.g. `{json.}`) is not a valid assoc-array subscript under
-  # set -u; treat it as absent (empty), matching Rust's empty resolve.
+  # set -u; treat it as absent (empty), matching Rust's empty resolve — so the
+  # formats with an absent-value fallback (folder, ctxsize) still apply it.
   if [ -z "$p" ]; then
     if [ "$f" = folder ]; then local _dd="${_FV[cwd]:-}"; [ -z "$_dd" ] && _dd="$PWD"; __o="${_dd##*/}"; fi
+    [ "$f" = ctxsize ] && __o="200k"
     return
   fi
   local v="${_FV[$p]:-}" _n=""

@@ -354,6 +354,8 @@ assert_eq "tpl cache null → empty" "[]" "$(render_tpl_plain '[{json.prompt_cac
 assert_eq "tpl cache absent → empty" "[]" "$(render_tpl_plain '[{json.prompt_cache.expires_at:cache}]' '{}')"
 assert_eq "tpl cache group shows label when cold" "A cache cold B" "$(render_tpl_plain 'A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B' "$(pc_env "$((cd_now-5))")")"
 assert_eq "tpl cache group hidden when null" "A B" "$(render_tpl_plain 'A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B' "$(pc_env null)")"
+# An empty path is absent: ctxsize keeps its 200k fallback (matches native).
+assert_eq "tpl empty path ctxsize → 200k" "[200k]" "$(render_tpl_plain '[{json.:ctxsize}]' '{}')"
 # Malformed templates must not error under set -u (exit 0, output is best-effort).
 assert_true "tpl unterminated brace no error" bash -c 'printf "%s" "{}" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="{json.model" bash "'"$SCRIPT"'"'
 assert_true "tpl unknown color no error" bash -c 'printf "%s" "{}" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE="{octarine}x{reset}" bash "'"$SCRIPT"'"'
