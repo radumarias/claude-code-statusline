@@ -1,0 +1,12 @@
+# ShellCheck config for this repo (picked up automatically by shellcheck and
+# editor integrations for every script below this directory).
+#
+# These patterns are deliberate here, not bugs:
+#   SC2016  `$` inside single quotes — jq programs and template literals must
+#           keep `$` literal (e.g. '$ARGS.positional[0]', '{json.x}').
+#   SC1003  backslash inside single quotes — template escapes such as '\e[1m'.
+#   SC2154  "referenced but not assigned" — helpers return results through
+#           `local -n` namerefs (render_bar _5hbar …, pct_color _wkc …) to
+#           avoid $() subshell forks; shellcheck can't follow the nameref.
+#           (A real typo still fails at runtime: the script runs under set -u.)
+disable=SC2016,SC1003,SC2154

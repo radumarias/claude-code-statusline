@@ -292,7 +292,10 @@ _eng_flush_lit() {
   while [ "$j" -lt "$m" ]; do
     ch="${s:j:1}"; j=$((j+1))
     if [ "$ch" = $'\n' ]; then
-      if [ -n "$cur" ]; then [ "$ws" = 1 ] && _eng_push "" G || _eng_push "$cur" V; cur=""; fi
+      if [ -n "$cur" ]; then
+        if [ "$ws" = 1 ]; then _eng_push "" G; else _eng_push "$cur" V; fi
+        cur=""
+      fi
       _eng_push "" N; ws=0
     elif [ "$ch" = " " ] || [ "$ch" = $'\t' ]; then
       if [ "$ws" = 0 ] && [ -n "$cur" ]; then _eng_push "$cur" V; cur=""; fi
@@ -302,11 +305,14 @@ _eng_flush_lit() {
       ws=0; cur+="$ch"
     fi
   done
-  [ -n "$cur" ] && { [ "$ws" = 1 ] && _eng_push "" G || _eng_push "$cur" V; }
+  if [ -n "$cur" ]; then
+    if [ "$ws" = 1 ]; then _eng_push "" G; else _eng_push "$cur" V; fi
+  fi
   _LIT=""
 }
 
 # Interpret a backslash escape at _T[_I]; append to _LIT and advance _I.
+# shellcheck disable=SC2059  # the printf FORMAT is the \u/\U escape, built from regex-validated hex
 _eng_unescape() {
   local nc="${_T:_I+1:1}" h c val j d
   case "$nc" in
@@ -341,7 +347,7 @@ _eng_classify() {
     local body="${inner#json.}" path fmt out
     if [[ "$body" == *:* ]]; then path="${body%%:*}"; fmt="${body#*:}"; else path="$body"; fmt="text"; fi
     _fmt_field out "$path" "$fmt"
-    [ -n "$out" ] && _eng_push "$out" V || _eng_push "" E
+    if [ -n "$out" ]; then _eng_push "$out" V; else _eng_push "" E; fi
     return
   fi
   local ct; if color_token ct "$inner"; then _eng_push "$ct" Z; return; fi
@@ -486,6 +492,7 @@ fi
 # non-whitespace, so empty fields keep their position. `// ""` (not
 # `// empty`) keeps the slot present; the trailing \n in IFS just trims
 # the here-string's newline off the last field.
+# shellcheck disable=SC2034  # session_id is unused but keeps the read list aligned with the jq array
 IFS=$'\x1f\n' read -r \
   model_full effort_level dir_cur dir_cwd session_id ctx_pct \
   transcript cost_usd duration_ms session_pct week_all_pct session_resets_at \

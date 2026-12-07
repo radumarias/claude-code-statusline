@@ -107,8 +107,8 @@ echo "  sample out: $(runonce)"
 # default output, the target doesn't honor CLAUDE_STATUSLINE_TEMPLATE (e.g. a stale
 # installed script predating the engine) — the numbers would be mislabeled.
 if [ -n "$TEMPLATE" ]; then
-  if [ "$KIND" = native ]; then _def=$(CLAUDE_STATUSLINE_TEMPLATE= "$TARGET" < "$ENVF")
-  else _def=$(CLAUDE_STATUSLINE_TEMPLATE= CLAUDE_STATUSLINE_THROTTLE=0 bash "$TARGET" < "$ENVF"); fi
+  if [ "$KIND" = native ]; then _def=$(CLAUDE_STATUSLINE_TEMPLATE='' "$TARGET" < "$ENVF")
+  else _def=$(CLAUDE_STATUSLINE_TEMPLATE='' CLAUDE_STATUSLINE_THROTTLE=0 bash "$TARGET" < "$ENVF"); fi
   [ "$(runonce)" = "$_def" ] && echo "  ! WARN: engine output == default — target ignores CLAUDE_STATUSLINE_TEMPLATE (stale install?); pass the repo script/binary as the target."
 fi
 [ "$KIND" = script ] && echo "  (main metrics = FULL render, throttle disabled)"
