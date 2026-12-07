@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2154  # helpers return via `local -n` namerefs (no $() fork); shellcheck can't follow them
 # Claude Code statusline — single line (or multi-line), left-aligned.
 #
 # Default layout renders, e.g.:
@@ -292,10 +293,7 @@ _eng_flush_lit() {
   while [ "$j" -lt "$m" ]; do
     ch="${s:j:1}"; j=$((j+1))
     if [ "$ch" = $'\n' ]; then
-      if [ -n "$cur" ]; then
-        if [ "$ws" = 1 ]; then _eng_push "" G; else _eng_push "$cur" V; fi
-        cur=""
-      fi
+      if [ -n "$cur" ]; then if [ "$ws" = 1 ]; then _eng_push "" G; else _eng_push "$cur" V; fi; cur=""; fi
       _eng_push "" N; ws=0
     elif [ "$ch" = " " ] || [ "$ch" = $'\t' ]; then
       if [ "$ws" = 0 ] && [ -n "$cur" ]; then _eng_push "$cur" V; cur=""; fi
@@ -305,9 +303,7 @@ _eng_flush_lit() {
       ws=0; cur+="$ch"
     fi
   done
-  if [ -n "$cur" ]; then
-    if [ "$ws" = 1 ]; then _eng_push "" G; else _eng_push "$cur" V; fi
-  fi
+  if [ -n "$cur" ]; then if [ "$ws" = 1 ]; then _eng_push "" G; else _eng_push "$cur" V; fi; fi
   _LIT=""
 }
 
