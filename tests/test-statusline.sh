@@ -77,7 +77,7 @@ strip_sgr() { sed $'s/\033\\[[0-9;]*m//g'; }
 # template is cleared so these exercise the default hardcoded path regardless of
 # any inherited CLAUDE_STATUSLINE_TEMPLATE.
 # Usage: render '<json>'  -> stdout = raw rendered line (with escapes)
-render() { printf '%s' "$1" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE= bash "$SCRIPT"; }
+render() { printf '%s' "$1" | CLAUDE_STATUSLINE_THROTTLE=0 CLAUDE_STATUSLINE_TEMPLATE='' bash "$SCRIPT"; }
 
 # Same, but with color escapes stripped (visible text only).
 render_plain() { render "$1" | strip_sgr; }

@@ -53,7 +53,9 @@ if [ "$NATIVE" = 1 ]; then
     #   rustup target add x86_64-unknown-linux-musl
     target_flag=""
     bin_path="$HERE/native/target/release/claude-statusline"
-    if [ "$(uname -sm)" = "Linux x86_64" ] && rustup target list --installed 2>/dev/null | grep -qx x86_64-unknown-linux-musl; then
+    # Here-string, not a pipe: under pipefail, `grep -q` exiting early could
+    # SIGPIPE the producer and flip the test to false (shellcheck SC2337).
+    if [ "$(uname -sm)" = "Linux x86_64" ] && grep -qx x86_64-unknown-linux-musl <<<"$(rustup target list --installed 2>/dev/null)"; then
       target_flag="--target x86_64-unknown-linux-musl"
       bin_path="$HERE/native/target/x86_64-unknown-linux-musl/release/claude-statusline"
       echo "→ building native binary (musl static target)…"
@@ -61,6 +63,7 @@ if [ "$NATIVE" = 1 ]; then
       echo "→ building native binary (host target)…"
     fi
     # Run from the repo root so .cargo/config.toml (static linking) is found.
+    # shellcheck disable=SC2086  # $target_flag is "" or "--target <triple>": split on purpose
     ( cd "$HERE" && cargo build --release --manifest-path native/Cargo.toml $target_flag )
     cp "$bin_path" "$BIN_DST"
     chmod +x "$BIN_DST"
@@ -68,7 +71,7 @@ if [ "$NATIVE" = 1 ]; then
     # Warn loudly if a build regressed to dynamic linking (e.g. crt-static was lost
     # because the build didn't run from the repo root, so .cargo/config.toml was
     # not picked up). See parity-check.sh for the hard (CI) version of this check.
-    if command -v file >/dev/null && file -b "$BIN_DST" | grep -qi 'dynamically linked'; then
+    if command -v file >/dev/null && grep -qi 'dynamically linked' <<<"$(file -b "$BIN_DST")"; then
       echo "! WARNING: native binary is DYNAMICALLY linked (expected static) — startup will be slower." >&2
       echo "  Check .cargo/config.toml (-C target-feature=+crt-static) and build from the repo root." >&2
     fi

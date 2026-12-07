@@ -93,6 +93,7 @@ for fld in "${FIELDS[@]}"; do
 done
 
 echo "== 2. every color / style token =="
+# shellcheck disable=SC2054  # the commas belong to rgb:R,G,B / bgrgb:R,G,B tokens
 COLORS=( reset bold dim italic underline blink reverse hidden strike \
   black red green yellow blue magenta cyan white \
   bright_black grey gray bright_red bright_green bright_yellow bright_blue bright_magenta bright_cyan bright_white \

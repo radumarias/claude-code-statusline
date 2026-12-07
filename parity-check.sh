@@ -19,6 +19,7 @@ if [ ! -x "$BIN" ]; then
   case "$BIN" in
     */target/*/release/*) triple="${BIN#*/target/}"; tgt="--target ${triple%%/release/*}" ;;
   esac
+  # shellcheck disable=SC2086  # $tgt is "" or "--target <triple>": split on purpose
   ( cd "$HERE" && cargo build --release --manifest-path native/Cargo.toml $tgt >/dev/null )
 fi
 [ -x "$BIN" ] || { echo "error: $BIN not found after build" >&2; exit 1; }

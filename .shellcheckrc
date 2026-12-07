@@ -1,0 +1,5 @@
+# Deliberate in this repo, not bugs:
+# SC2016: jq programs / templates keep `$` literal inside single quotes.
+# SC1003: template escapes like '\e[1m' are backslashes inside single quotes.
+# (SC2154 is disabled per-site in statusline-command.sh, only where a nameref helper assigns.)
+disable=SC2016,SC1003
