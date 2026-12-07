@@ -125,6 +125,9 @@ fn battery() -> Vec<(&'static str, String)> {
 fn native_matches_bash_script() {
     let root = repo_root();
     let script = root.join("statusline-command.sh");
+    // This battery compares the DEFAULT layout: drop any inherited custom
+    // template (the spawned script inherits the cleared env too).
+    std::env::remove_var("CLAUDE_STATUSLINE_TEMPLATE");
 
     // Skip gracefully if prerequisites are missing.
     if !script.exists() {

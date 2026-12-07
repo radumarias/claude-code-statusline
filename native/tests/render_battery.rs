@@ -17,6 +17,8 @@ const NOW: i64 = 1_700_000_000;
 /// render. Every battery envelope that lacks a dir resolves to "myproj".
 fn r(input: &str) -> String {
     std::env::set_var("PWD", "/work/myproj");
+    // An inherited custom template would replace the default layout asserted here.
+    std::env::remove_var("CLAUDE_STATUSLINE_TEMPLATE");
     render(input.as_bytes(), NOW)
 }
 

@@ -1133,9 +1133,13 @@ mod tests {
         static L: OnceLock<Mutex<()>> = OnceLock::new();
         L.get_or_init(|| Mutex::new(()))
     }
+    // It also clears CLAUDE_STATUSLINE_TEMPLATE: `render` reads it, and a custom
+    // template inherited from the caller (e.g. Claude Code's settings.json `env`)
+    // would otherwise replace the default layout these tests assert.
     fn set_pwd(dir: &str) -> MutexGuard<'static, ()> {
         let g = env_lock().lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("PWD", dir);
+        std::env::remove_var("CLAUDE_STATUSLINE_TEMPLATE");
         g
     }
 

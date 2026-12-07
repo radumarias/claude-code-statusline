@@ -234,10 +234,8 @@ _fmt_field() {
     return
   fi
   local v="${_FV[$p]:-}" _n=""
-  # Numeric value as a base-10 integer, truncated toward zero like Rust's
-  # int_part (so "-0.5" → 0); "" when not numeric. `10#` keeps a leading-zero
-  # string ("08") from being read as octal — that arithmetic error would abort
-  # the whole template render.
+  # Numeric → base-10 int truncated toward zero like Rust's int_part; "" if not.
+  # `10#` so "08" isn't read as octal (that error would abort the whole render).
   [[ "$v" =~ ^(-?)([0-9]{1,15})(\.[0-9]+)?$ ]] && _n=$(( ${BASH_REMATCH[1]}10#${BASH_REMATCH[2]} ))
   case "$f" in
     short) _model_short __o "$v";;
@@ -566,7 +564,8 @@ fi
 # bash's printf handles floats, so no `awk` fork. Guard on a numeric
 # value so a malformed cost yields an empty segment, not a printf error.
 cost_str=""
-[[ "$cost_usd" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && { _round2 cost_str "$cost_usd"; cost_str="\$${cost_str}"; }
+# shellcheck disable=SC2154  # assigned via nameref helper
+[[ "$cost_usd" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] && { _round2 _cs "$cost_usd"; cost_str="\$${_cs}"; }
 
 duration_str=""
 [[ "$duration_ms" =~ ^[0-9]+$ ]] && fmt_dur duration_str "$(( duration_ms / 1000 ))"

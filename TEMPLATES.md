@@ -160,8 +160,7 @@ Show lines changed and the current git worktree path (when present):
 the [available data](https://code.claude.com/docs/en/statusline#available-data).)
 
 Prompt-cache expiry with its TTL (`cache 1h 52m` → `cache 1h 45s` → `cache 1h cold`),
-hidden until the first API response and whenever `expires_at` is null (the last
-response had no cache tokens):
+hidden while `expires_at` is null or absent:
 
 ```
 {?json.prompt_cache.expires_at} {bright_white}cache{reset} {grey}{json.prompt_cache.ttl}{reset} {json.prompt_cache.expires_at:cache}{/}

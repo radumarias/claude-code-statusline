@@ -350,7 +350,6 @@ assert_eq "tpl cache final second → cold" $'\033[91mcold\033[0m' "$(render_tpl
 assert_eq "tpl cache leading-zero string" "MYTPL [cold] END" "$(render_tpl_plain 'MYTPL [{json.x:cache}] END' '{"x":"08"}')"
 assert_eq "tpl pct leading-zero string" "8% 8%" "$(render_tpl_plain '{json.x:pct} {json.x:pct-plain}' '{"x":"08"}')"
 assert_eq "tpl pct negative fraction → 0%" "0% 0%" "$(render_tpl_plain '{json.x:pct} {json.x:pct-plain}' '{"x":-0.5}')"
-assert_eq "tpl cache past → cold" $'\033[91mcold\033[0m' "$(render_tpl '{json.prompt_cache.expires_at:cache}' "$(pc_env "$((cd_now-100))")")"
 assert_eq "tpl cache null → empty" "[]" "$(render_tpl_plain '[{json.prompt_cache.expires_at:cache}]' "$(pc_env null)")"
 assert_eq "tpl cache absent → empty" "[]" "$(render_tpl_plain '[{json.prompt_cache.expires_at:cache}]' '{}')"
 assert_eq "tpl cache group shows label when cold" "A cache cold B" "$(render_tpl_plain 'A{?json.prompt_cache.expires_at} cache {json.prompt_cache.expires_at:cache}{/} B' "$(pc_env "$((cd_now-5))")")"
