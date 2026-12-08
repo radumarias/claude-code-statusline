@@ -27,7 +27,7 @@ const BAR_W: i64 = 5;
 /// `env` block so the layout is visible and user-editable; when the env var is
 /// unset/empty OR equals this constant, the fast hardcoded path runs instead.
 /// MUST stay byte-identical to `DEFAULT_TEMPLATE` in statusline-command.sh.
-pub const DEFAULT_TEMPLATE: &str = "{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}";
+pub const DEFAULT_TEMPLATE: &str = "{bright_green}[{json.model.display_name:familyver}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}";
 
 // ── Minimal JSON value + recursive-descent parser ──────────────────────────
 // Some payloads (Null/Bool/Arr) are parsed only to advance correctly and are
@@ -387,7 +387,7 @@ pub fn render_parsed(root: &J, now: i64) -> String {
 
     // Model + effort (effort sits right next to the model name).
     let model_full = root.path(&["model", "display_name"]).and_then(|v| v.as_str()).unwrap_or("");
-    let model_short = model_short(model_full);
+    let model_short = family_version(model_full);
     let effort = root.path(&["effort", "level"]).and_then(|v| v.as_str()).unwrap_or("");
     let effort_str = if !effort.is_empty() {
         format!(" {}{effort}{R}", effort_color(effort))
@@ -1470,13 +1470,13 @@ mod tests {
     }
 
     #[test]
-    fn render_model_shortening() {
+    fn render_model_family_and_version() {
         let _g = set_pwd("/x/proj");
         let cases = [
-            ("Claude Opus 4.8", "Opus"),
-            ("Opus", "Opus"),
-            ("Claude Sonnet 4.5", "Sonnet"),
-            ("Claude Haiku 4.5", "Haiku"),
+            ("Claude Opus 4.8", "Opus-4.8"),
+            ("Opus", "Opus"), // no version in the name → family alone
+            ("Claude Sonnet 4.5", "Sonnet-4.5"),
+            ("Claude Haiku 4.5", "Haiku-4.5"),
             ("GPT-Foo Bar", "GPT-Foo"), // unknown → first space-delimited token
             ("", "?"),                  // empty → ?
         ];
@@ -1485,7 +1485,7 @@ mod tests {
             let out = render(env.as_bytes(), 1_700_000_000);
             assert!(
                 out.starts_with(&format!("{G}[{short}]{R}")),
-                "{full:?} -> {out:?} (expected short {short:?})"
+                "{full:?} -> {out:?} (expected {short:?})"
             );
         }
     }

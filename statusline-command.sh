@@ -2,10 +2,10 @@
 # Claude Code statusline — single line (or multi-line), left-aligned.
 #
 # Default layout renders, e.g.:
-#   [Opus] high [proj] ctx █░░░░ 19% 5h ██░░░ 31% ↻3h49m wk 10% · 1h16m $11.55
+#   [Opus-4.8] high [proj] ctx █░░░░ 19% 5h ██░░░ 31% ↻3h49m wk 10% · 1h16m $11.55
 #
 # All values come from the JSON envelope Claude Code pipes to stdin:
-# - model.display_name → shortened to Opus/Sonnet/Haiku
+# - model.display_name → family + version (Opus-4.8); family alone when the name carries no version
 # - effort.level → color-coded level shown next to the model
 # - context_window.used_percentage → ctx bar (1M-aware via envelope)
 # - rate_limits.five_hour → 5h bar + reset countdown
@@ -165,7 +165,7 @@ render_bar() {
 # The default install writes DEFAULT_TEMPLATE into the settings.json `env`
 # block; since the dispatch below short-circuits when the template equals it,
 # the engine only runs for genuinely customized templates. See TEMPLATES.md.
-DEFAULT_TEMPLATE='{bright_green}[{json.model.display_name:short}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}'
+DEFAULT_TEMPLATE='{bright_green}[{json.model.display_name:familyver}]{reset}{json.effort.level:effort} {grey}[{reset}{bright_white}{json.workspace.current_dir:folder}{reset}{grey}]{reset}{^}{?json.context_window.used_percentage} {bright_white}ctx{reset} {json.context_window.used_percentage:bar}{/}{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {json.rate_limits.five_hour.used_percentage:bar}{json.rate_limits.five_hour.resets_at:countdown}{/}{?json.rate_limits.seven_day.used_percentage} {bright_white}wk{reset} {json.rate_limits.seven_day.used_percentage:pct}{json.rate_limits.seven_day.resets_at:countdown}{/}{?json.rate_limits.__sonnet__.used_percentage} {bright_white}son{reset} {json.rate_limits.__sonnet__.used_percentage:pct}{/} {sep} {json.cost.total_duration_ms:dur} {json.cost.total_cost_usd:usd}'
 
 # Foreground SGR code for a named/bright color (for the bg_ offset). Empty if unknown.
 _fg_code() {
@@ -208,6 +208,22 @@ _model_short() {
   [ -z "$__m" ] && __m="?"
 }
 
+# Model family + version: "Claude Opus 4.8" -> "Opus-4.8". The version is the
+# first whitespace-delimited token that is all digits and dots; with none, the
+# family alone (same fallback as _model_short).
+_model_familyver() {
+  local -n __fv="$1"
+  local _fm; _model_short _fm "$2"
+  local -a _fparts; read -ra _fparts <<<"$2"
+  local _fver="" _ftok
+  for _ftok in "${_fparts[@]}"; do
+    case "$_ftok" in
+      [0-9]*) case "${_ftok//[0-9.]/}" in "") _fver="$_ftok"; break;; esac;;
+    esac
+  done
+  [ -n "$_fver" ] && __fv="${_fm}-${_fver}" || __fv="$_fm"
+}
+
 # Effort level → SGR color (high/max red, medium yellow, else green).
 _effort_color() {
   local -n __e="$1"
@@ -236,16 +252,7 @@ _fmt_field() {
   local v="${_FV[$p]:-}"
   case "$f" in
     short) _model_short __o "$v";;
-    familyver)
-      local _fm; _model_short _fm "$v"
-      local -a _fparts; read -ra _fparts <<<"$v"
-      local _fver="" _ftok
-      for _ftok in "${_fparts[@]}"; do
-        case "$_ftok" in
-          [0-9]*) case "${_ftok//[0-9.]/}" in "") _fver="$_ftok"; break;; esac;;
-        esac
-      done
-      [ -n "$_fver" ] && __o="${_fm}-${_fver}" || __o="$_fm";;
+    familyver) _model_familyver __o "$v";;
     ctxsize)
       if [[ "$v" =~ ^-?[0-9]{1,15}(\.[0-9]+)?$ ]]; then
         local _cs="${v%.*}"
@@ -512,8 +519,8 @@ IFS=$'\x1f\n' read -r \
     (.rate_limits.seven_day.resets_at // "")
   ] | map(tostring) | join("\u001f")' <<<"$input" 2>/dev/null)"
 
-# ── Model short name ─────────────────────────────────────────────────
-_model_short model_short "$model_full"
+# ── Model name: family + version ─────────────────────────────────────
+_model_familyver model_short "$model_full"
 
 # effort_level is already parsed above (effort.level: low / medium / high).
 

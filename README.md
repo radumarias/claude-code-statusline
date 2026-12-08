@@ -9,10 +9,10 @@ An interesting [article](https://dev.to/xorio42/from-a-bash-status-line-to-a-rus
 ![Status line demo](assets/screenshot.png)
 
 ```
-[Opus] high [claude-code-statusline] ctx ██░░░ 27% 5h ██░░░ 30% ↻42m wk 6% 7m22s $4.55
+[Opus-4.8] high [claude-code-statusline] ctx ██░░░ 27% 5h ██░░░ 30% ↻42m wk 6% 7m22s $4.55
 ```
 
-- **`[Opus] high`** — model (shortened) + reasoning effort, color-coded by level.
+- **`[Opus-4.8] high`** — model family and version + reasoning effort, color-coded by level.
 - **`[tmp]`** — current folder (dim brackets).
 - **`ctx █░░░░ 19%`** — context-window usage as a bar. Fill color is a smooth
   green→yellow→orange→red gradient: greener when low, redder as it fills.

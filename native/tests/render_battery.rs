@@ -28,7 +28,7 @@ fn battery_exact_outputs() {
             r#"{{"model":{{"display_name":"Claude Opus 4.8"}},"workspace":{{"current_dir":"/home/me/proj"}},"context_window":{{"used_percentage":42}},"cost":{{"total_cost_usd":11.55,"total_duration_ms":4560000}},"rate_limits":{{"five_hour":{{"used_percentage":85,"resets_at":{}}},"seven_day":{{"used_percentage":10}}}},"effort":{{"level":"high"}}}}"#,
             NOW + 5400
         )),
-        "\x1b[92m[Opus]\x1b[0m \x1b[91mhigh\x1b[0m \x1b[90m[\x1b[0m\x1b[97mproj\x1b[0m\x1b[90m]\x1b[0m \x1b[97mctx\x1b[0m \x1b[38;5;190m██\x1b[32m░░░\x1b[0m \x1b[97m42%\x1b[0m \x1b[97m5h\x1b[0m \x1b[38;5;208m████\x1b[32m░\x1b[0m \x1b[97m85%\x1b[0m \x1b[90m↻\x1b[0m\x1b[97m1h30m\x1b[0m \x1b[97mwk\x1b[0m \x1b[92m10%\x1b[0m \x1b[90m·\x1b[0m \x1b[96m1h16m\x1b[0m \x1b[93m$11.55\x1b[0m",
+        "\x1b[92m[Opus-4.8]\x1b[0m \x1b[91mhigh\x1b[0m \x1b[90m[\x1b[0m\x1b[97mproj\x1b[0m\x1b[90m]\x1b[0m \x1b[97mctx\x1b[0m \x1b[38;5;190m██\x1b[32m░░░\x1b[0m \x1b[97m42%\x1b[0m \x1b[97m5h\x1b[0m \x1b[38;5;208m████\x1b[32m░\x1b[0m \x1b[97m85%\x1b[0m \x1b[90m↻\x1b[0m\x1b[97m1h30m\x1b[0m \x1b[97mwk\x1b[0m \x1b[92m10%\x1b[0m \x1b[90m·\x1b[0m \x1b[96m1h16m\x1b[0m \x1b[93m$11.55\x1b[0m",
         "full"
     );
 
@@ -60,7 +60,7 @@ fn battery_exact_outputs() {
     // ---- no-effort ------------------------------------------------------
     assert_eq!(
         r(r#"{"model":{"display_name":"Claude Haiku 4.5"},"workspace":{"current_dir":"/a/b/c"},"context_window":{"used_percentage":50}}"#),
-        "\x1b[92m[Haiku]\x1b[0m \x1b[90m[\x1b[0m\x1b[97mc\x1b[0m\x1b[90m]\x1b[0m \x1b[97mctx\x1b[0m \x1b[38;5;226m███\x1b[32m░░\x1b[0m \x1b[97m50%\x1b[0m",
+        "\x1b[92m[Haiku-4.5]\x1b[0m \x1b[90m[\x1b[0m\x1b[97mc\x1b[0m\x1b[90m]\x1b[0m \x1b[97mctx\x1b[0m \x1b[38;5;226m███\x1b[32m░░\x1b[0m \x1b[97m50%\x1b[0m",
         "no-effort"
     );
 
