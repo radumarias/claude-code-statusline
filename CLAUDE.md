@@ -123,6 +123,8 @@ Then run the installer for their choice:
   `rustup` has it — and points the command at `~/.claude/claude-statusline`; falls back to
   the script if `cargo` is absent).
 `REFRESH_INTERVAL=<seconds> ./install.sh` sets the idle refresh either way.
+With `CLAUDE_CONFIG_DIR` set, the installer uses that directory in place of `~/.claude`,
+for the files and for the command it writes.
 
 Manual equivalent — copy the script to `~/.claude/`, then ensure `~/.claude/settings.json`
 contains the block in `settings.example.json`. **Never blow away the user's settings.json**:

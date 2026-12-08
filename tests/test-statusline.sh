@@ -392,6 +392,19 @@ if [ -r "$INSTALL" ]; then
   jq -n --argjson sl "$blk" --arg tpl "DEFTPL" --arg thr "2" --arg ctx "1000000" \
      '{statusLine: $sl, env: {CLAUDE_STATUSLINE_TEMPLATE:$tpl, CLAUDE_STATUSLINE_THROTTLE:$thr, CLAUDE_STATUSLINE_CTX_MAX:$ctx}}' > "$fresh"
   assert_eq "fresh settings keys are statusLine+env" "env statusLine" "$(jq -r 'keys|join(" ")' "$fresh")"
+  # The real installer, run against throwaway directories (HOME is redirected, so
+  # ~/.claude is never touched): the command it writes must name the directory the
+  # script was installed to.
+  inst_home="$merge_tmp/home"; mkdir -p "$inst_home"
+  HOME="$inst_home" CLAUDE_CONFIG_DIR= bash "$INSTALL" >/dev/null 2>&1
+  assert_eq "install: default dir keeps the ~/.claude command" "bash ~/.claude/statusline-command.sh" \
+    "$(jq -r '.statusLine.command' "$inst_home/.claude/settings.json")"
+  inst_alt="$merge_tmp/alt profile"
+  HOME="$inst_home" CLAUDE_CONFIG_DIR="$inst_alt" bash "$INSTALL" >/dev/null 2>&1
+  alt_cmd="$(jq -r '.statusLine.command' "$inst_alt/settings.json")"
+  assert_not_contains "install: CLAUDE_CONFIG_DIR command does not name ~/.claude" "$alt_cmd" "~/.claude/"
+  alt_out="$(printf '%s' '{"model":{"display_name":"Opus"}}' | sh -c "$alt_cmd" 2>&1)"
+  assert_contains "install: CLAUDE_CONFIG_DIR command runs the installed script" "$alt_out" "[Opus]"
   rm -rf "$merge_tmp"
 else
   _bad "install.sh present"; printf '         %s not found\n' "$INSTALL"

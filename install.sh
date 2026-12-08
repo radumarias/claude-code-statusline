@@ -3,7 +3,9 @@
 #
 # What it does:
 #   1. Installs the bash script to ~/.claude/statusline-command.sh (always —
-#      it's the portable default and the fallback).
+#      it's the portable default and the fallback). With CLAUDE_CONFIG_DIR set,
+#      that directory is used in place of ~/.claude, for the files and for the
+#      command written to settings.json.
 #   2. With --native (or NATIVE=1): also builds the Rust binary and points
 #      Claude Code at it instead (faster + less RAM; see README "Native fast
 #      path"). Requires cargo; falls back to the script if it's missing.
@@ -37,8 +39,15 @@ echo "→ installing script to $SCRIPT_DST"
 cp "$SCRIPT_SRC" "$SCRIPT_DST"
 chmod +x "$SCRIPT_DST"
 
-# Default: Claude Code runs the script.
-command_str="bash ~/.claude/statusline-command.sh"
+# Default: Claude Code runs the script. With CLAUDE_CONFIG_DIR set to another
+# directory the script is installed THERE, so the command must point there too
+# (shell-quoted, since Claude Code runs this command through a shell); a
+# hardcoded ~/.claude would name a file that was never installed.
+if [ "$CLAUDE_DIR" = "$HOME/.claude" ]; then
+  command_str="bash ~/.claude/statusline-command.sh"
+else
+  command_str="bash $(printf '%q' "$SCRIPT_DST")"
+fi
 
 if [ "$NATIVE" = 1 ]; then
   if command -v cargo >/dev/null; then
