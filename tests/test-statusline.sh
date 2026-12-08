@@ -89,13 +89,13 @@ render_tpl_plain() { render_tpl "$1" "$2" | strip_sgr; }
 
 NOW="$(printf '%(%s)T' -1)"
 
-echo "== statusline-command.sh: model name shortening =="
-assert_eq "Opus shortened to [Opus]" \
-  "[Opus]" "$(render_plain '{"model":{"display_name":"Claude Opus 4.8"}}' | grep -o '^\[[^]]*\]')"
-assert_eq "Sonnet shortened to [Sonnet]" \
-  "[Sonnet]" "$(render_plain '{"model":{"display_name":"Claude Sonnet 4.6"}}' | grep -o '^\[[^]]*\]')"
-assert_eq "Haiku shortened to [Haiku]" \
-  "[Haiku]" "$(render_plain '{"model":{"display_name":"Claude Haiku 4.5"}}' | grep -o '^\[[^]]*\]')"
+echo "== statusline-command.sh: model family and version =="
+assert_eq "Opus with its version is [Opus-4.8]" \
+  "[Opus-4.8]" "$(render_plain '{"model":{"display_name":"Claude Opus 4.8"}}' | grep -o '^\[[^]]*\]')"
+assert_eq "Sonnet with its version is [Sonnet-4.6]" \
+  "[Sonnet-4.6]" "$(render_plain '{"model":{"display_name":"Claude Sonnet 4.6"}}' | grep -o '^\[[^]]*\]')"
+assert_eq "Haiku with its version is [Haiku-4.5]" \
+  "[Haiku-4.5]" "$(render_plain '{"model":{"display_name":"Claude Haiku 4.5"}}' | grep -o '^\[[^]]*\]')"
 assert_eq "Unknown model uses first word" \
   "[GPT-Foo]" "$(render_plain '{"model":{"display_name":"GPT-Foo Bar"}}' | grep -o '^\[[^]]*\]')"
 assert_eq "Missing model name renders [?]" \

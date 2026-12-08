@@ -20,7 +20,7 @@ works for the native binary too, with no shell wrapper):
 {
   "statusLine": { "type": "command", "command": "bash ~/.claude/statusline-command.sh", "refreshInterval": 60 },
   "env": {
-    "CLAUDE_STATUSLINE_TEMPLATE": "{bright_green}[{json.model.display_name:short}]{reset} …",
+    "CLAUDE_STATUSLINE_TEMPLATE": "{bright_green}[{json.model.display_name:familyver}]{reset} …",
     "CLAUDE_STATUSLINE_THROTTLE": "2",
     "CLAUDE_STATUSLINE_CTX_MAX": "1000000"
   }
@@ -116,7 +116,7 @@ group: `{?json.rate_limits.five_hour.used_percentage} {bright_white}5h{reset} {j
 The default layout reads these (all from the
 [status line JSON input](https://code.claude.com/docs/en/statusline#available-data)):
 
-- `model.display_name` — model name (`:short` → Opus/Sonnet/Haiku)
+- `model.display_name` — model name (`:familyver` → Opus-4.8, the default; `:short` → Opus/Sonnet/Haiku)
 - `effort.level` — reasoning effort (`:effort`)
 - `workspace.current_dir` — current folder (`:folder`)
 - `context_window.used_percentage` — context bar (`:bar`)
